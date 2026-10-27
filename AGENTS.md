@@ -455,8 +455,14 @@ runtime.
   self-test under Rosetta too for a universal build.
 - **Reinstalling** (the pattern of vChewing's installer): put the new bundle in place first, then
   stop Araso (SIGTERM, wait, SIGKILL, wait); stopping it earlier only lets macOS start the old
-  code again. Then the new copy's `--register` (`Registration.swift`) unregisters other copies from
-  LaunchServices and registers/enables the source only if macOS doesn't list/enable it yet.
+  code again. Into the bundle folder that is there (`rsync -a --delete --checksum`, in install.sh,
+  get.sh and the pkg's postinstall alike), never a new folder swapped in: macOS tracks the input
+  source by that folder, and with a new one the source drops out of the user's enabled input
+  sources (TIS still reports it enabled; the input menu loses it until the user adds it again in
+  System Settings), and `TISEnableInputSource` can't put it back (it returns noErr and does
+  nothing, from a script or from the app; only System Settings enables; 2026-10-27). Then the
+  new copy's `--register` (`Registration.swift`) unregisters other copies from LaunchServices and
+  registers/enables the source only if macOS doesn't list/enable it yet.
   Don't kill `imklaunchagent` (every app that was typing loses all input methods until it
   restarts), and don't start Araso yourself (`open`): apps that held the old process report its
   endpoint invalid and the new one's endpoint is dropped with it, so keys go nowhere.

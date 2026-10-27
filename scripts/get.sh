@@ -100,12 +100,21 @@ if [ "$action" = uninstall ] || [ "$action" = clean ]; then
 fi
 
 mkdir -p "$dest"
-# Swapped by renaming within the folder, so there is never a moment without a Araso.app there
-# for macOS to launch (the old one keeps running meanwhile).
-rm -rf "$dest/.Araso.app.new" "$dest/.Araso.app.old"
-ditto "$work/Araso.app" "$dest/.Araso.app.new"
-[ -d "$app" ] && mv "$app" "$dest/.Araso.app.old"
-mv "$dest/.Araso.app.new" "$app"
+rm -rf "$dest/.Araso.app.new" "$dest/.Araso.app.old"   # leftovers of earlier versions of this script
+if [ -d "$app" ]; then
+  # Synced into the bundle folder that is there (as the pkg's postinstall does), never swapped for
+  # a new folder: macOS tracks the input source by that folder, and with a new one the source
+  # drops out of the user's enabled input sources (gone from the input menu until added again in
+  # System Settings), which TISEnableInputSource can't undo. The old Araso keeps running meanwhile.
+  # --checksum: a file of the same size and time must still be compared.
+  if ! rsync -a --delete --checksum "$work/Araso.app/" "$app/"; then
+    # Part synced is a mix of old and new files under a broken seal: put the download in place whole.
+    echo "syncing into $app failed; replacing it" >&2
+    rm -rf "$app" && ditto "$work/Araso.app" "$app"
+  fi
+else
+  ditto "$work/Araso.app" "$app"
+fi
 # Stopped only after the new copy is in place: macOS launches an input method from whatever is on
 # disk when an app asks, so stopping it earlier only starts the old code again under a new pid.
 # SIGTERM, then SIGKILL whatever is left, and wait until it is gone (as vChewing's installer does):
@@ -114,9 +123,6 @@ pkill -x Araso 2>/dev/null || true
 i=0; while pgrep -x Araso >/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done
 pkill -9 -x Araso 2>/dev/null || true
 i=0; while pgrep -x Araso >/dev/null && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done
-# Before registering: a register that fails ends the script, and the old copy left in the folder
-# would be the same input method twice.
-rm -rf "$dest/.Araso.app.old"
 "$app/Contents/MacOS/Araso" --register
 # Two copies make two input methods, and macOS may launch the wrong one: a reinstall the user
 # chose takes the pkg's copy out (with its receipt). Only after this copy is registered: removed
