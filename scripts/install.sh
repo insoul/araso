@@ -68,9 +68,9 @@ scripts/build-app.sh
 # receipt (macOS asks for the password), the input source and the processes.
 if [[ $action == (uninstall|clean) ]]; then
   [[ $action == clean ]] && deletedata=(--delete-data)
-  build/Araso.app/Contents/MacOS/Araso --uninstall $deletedata
+  build/app.noindex/Araso.app/Contents/MacOS/Araso --uninstall $deletedata
   # Running it registered the build with LaunchServices again (build-app.sh had taken it off).
-  $lsregister -u build/Araso.app 2>/dev/null || true
+  $lsregister -u build/app.noindex/Araso.app 2>/dev/null || true
   [[ $action == uninstall ]] && exit 0
 fi
 
@@ -84,13 +84,13 @@ if [[ -d "$dest/Araso.app" ]]; then
   # drops out of the user's enabled input sources (gone from the input menu until added again in
   # System Settings), which TISEnableInputSource can't undo. The old Araso keeps running meanwhile.
   # --checksum: a file of the same size and time must still be compared.
-  if ! rsync -a --delete --checksum build/Araso.app/ "$dest/Araso.app/"; then
+  if ! rsync -a --delete --checksum build/app.noindex/Araso.app/ "$dest/Araso.app/"; then
     # Part synced is a mix of old and new files under a broken seal: put the build in place whole.
     echo "syncing into $dest/Araso.app failed; replacing it" >&2
-    rm -rf "$dest/Araso.app" && ditto build/Araso.app "$dest/Araso.app"
+    rm -rf "$dest/Araso.app" && ditto build/app.noindex/Araso.app "$dest/Araso.app"
   fi
 else
-  ditto build/Araso.app "$dest/Araso.app"
+  ditto build/app.noindex/Araso.app "$dest/Araso.app"
 fi
 # Stopped only after the new copy is in place: macOS launches an input method from whatever is on
 # disk when an app asks, so stopping it earlier only starts the old code again under a new pid.

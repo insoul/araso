@@ -342,8 +342,8 @@ deletes both installed copies and the pkg receipt, so testing it uninstalls the 
 run `scripts/install.sh` again afterwards.
 - The Dictionary tab (`DictionaryPane.swift`, tab id `learning`) takes keys in `KeyCaptureView`, an
   NSView that isn't a text view, so no input method sees them. To look at a change, run
-  `build/Araso.app/Contents/MacOS/Araso --settings learning` with `ARASO_SUPPORT_DIR`
-  set to a scratch folder (never `open` it), then `lsregister -u build/Araso.app`. A
+  `build/app.noindex/Araso.app/Contents/MacOS/Araso --settings learning` with `ARASO_SUPPORT_DIR`
+  set to a scratch folder (never `open` it), then `lsregister -u build/app.noindex/Araso.app`. A
   `.fixedSize(horizontal: false, vertical: true)` text above its `List` left the whole window blank.
 
 **Per-app policy** (`AppPolicy.swift`): in `apps.json`, `"*"` is the user's default and an app
@@ -517,4 +517,11 @@ runtime.
   their users install `Araso.pkg` by hand. Old `seamtype.*`/`legato.*` vim scripts find no app and do
   nothing.
 - **Stale registrations:** extra copies of the app registered with LaunchServices (`build/`,
-  the old `AutoIME.app`) can make macOS launch the wrong one. `build-app.sh` unregisters its copy.
+  the old `AutoIME.app`) can make macOS launch the wrong one. `build-app.sh` unregisters its copy
+  and builds it in `build/app.noindex/`: macOS registers a new app bundle elsewhere within seconds
+  of it appearing, without running it (Spotlight; `.metadata_never_index` doesn't stop it), which
+  came after the unregister and left two copies (2026-10-29). Meanwhile Araso was greyed in the
+  input menu and couldn't be selected until it was removed, the user logged out and added it again;
+  the second copy is the suspect, not proven. A third-party source counts as enabled when it is in
+  `com.apple.inputsources`'s `AppleEnabledThirdPartyInputSources`, never in `com.apple.HIToolbox`'s
+  `AppleEnabledInputSources`.

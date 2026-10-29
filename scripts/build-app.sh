@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds build/Araso.app from the SwiftPM product, with its data files in
+# Builds build/app.noindex/Araso.app from the SwiftPM product, with its data files in
 # Contents/Resources (the kana and text trigrams, Korean and English data, AzooKey's Japanese
 # dictionary, the menu icon, third-party notices), then checks the
 # bundle can actually load them with `Araso --selftest`.
@@ -16,7 +16,10 @@ flags=()
 for arch in $archs; do flags+=(--arch $arch); done
 swift build -c release --product Araso $flags
 bin=$(swift build -c release --product Araso $flags --show-bin-path)
-app=build/Araso.app
+# In a .noindex folder: macOS registers a new app bundle anywhere else with LaunchServices a few
+# seconds after it appears, after the lsregister -u below, which left a second registered copy
+# (see AGENTS.md, Stale registrations). .metadata_never_index doesn't stop it.
+app=build/app.noindex/Araso.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Araso" "$app/Contents/MacOS/Araso"

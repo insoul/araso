@@ -21,7 +21,7 @@ cd "${0:A:h}/.."
 # Signed below either way; ad hoc here unless a Developer ID is given, rather than whatever
 # identity build-app.sh would find in the keychain.
 ARASO_ARCHS="arm64 x86_64" ARASO_APP_SIGN="${ARASO_APP_SIGN:--}" scripts/build-app.sh
-app=build/Araso.app
+app=build/app.noindex/Araso.app
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 out=build/release
 rm -rf $out
@@ -54,7 +54,7 @@ codesign $sign "$app" 2>/dev/null
 codesign --verify --strict "$app"
 # The hardened runtime must not stop the bundle from loading its models.
 "$app/Contents/MacOS/Araso" --selftest >/dev/null
-# Running it registered build/Araso.app with LaunchServices again (build-app.sh had taken it off).
+# Running it registered build/app.noindex/Araso.app with LaunchServices again (build-app.sh had taken it off).
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true
 
 # Notarize the app itself, not only the package, so a Araso.zip downloaded in a browser opens

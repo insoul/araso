@@ -135,8 +135,8 @@ jobs:
 
       - name: Verify the signatures
         run: |
-          codesign --verify --strict --deep build/Araso.app
-          spctl --assess --type execute build/Araso.app
+          codesign --verify --strict --deep build/app.noindex/Araso.app
+          spctl --assess --type execute build/app.noindex/Araso.app
           pkgutil --check-signature build/release/Araso.pkg
           spctl --assess --type install build/release/Araso.pkg
 
