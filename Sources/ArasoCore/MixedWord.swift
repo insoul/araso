@@ -14,7 +14,7 @@ public struct MixedWord: Equatable, Sendable {
     했어 했다 했어요 했는데 했고 했지 했음 해서 해야 하는 하면 하고 하기 하게 하다 해 해요 합니다 할 한 함 하자 해줘 해봐
     됐어 됐다 된 되는 되면 돼 돼요 됩니다 같은 같아 적 적인 적으로 스럽게 같이 들 들이 들을 들은 에요 이요 를요 을요
     같은건 같은거 같은게 같은걸 같은데 같다 같네 같아서 같은지 같고 같아요 인가 인지 인데요 인건 인게 인거
-    이라는 라는 이란 에선 으론 로서 으로서
+    이라는 라는 이란 에선 으론 로서 으로서 이면 면
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     /// Particles with a form after a final consonant and one after a vowel (책을, 사과를): the
@@ -23,7 +23,7 @@ public struct MixedWord: Equatable, Sendable {
         ("을", "를"), ("은", "는"), ("이", "가"), ("과", "와"), ("이랑", "랑"), ("이랑은", "랑은"),
         ("으로", "로"), ("으로는", "로는"), ("으로도", "로도"), ("으론", "론"), ("으로서", "로서"),
         ("이나", "나"), ("이야", "야"), ("이라", "라"), ("이라고", "라고"), ("이라는", "라는"), ("이란", "란"),
-        ("이에요", "예요"),
+        ("이에요", "예요"), ("이면", "면"),
     ]
 
     /// Whether `particle` is the form that follows a word ending as `final` describes:

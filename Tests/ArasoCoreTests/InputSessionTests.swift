@@ -434,6 +434,14 @@ final class FakeTextField: TextClient {
         return InputSession(engine: DictionaryEngine(base: base, storeURL: url), policies: .escSwitches, japaneseEnabled: japanese)
     }
 
+    /// A unit before 면 (10cm면) reads as Korean, and the switch key lists the split too.
+    @Test func switchKeyListsAUnitWithMyeon() {
+        let session = session()
+        type(session, "cmaus")
+        _ = session.handle(.cycle, client: field)
+        #expect(session.readings?.texts == ["cmaus", "cm면", "츠면"])
+    }
+
     /// The English + Korean word split is what gets typed, not only what the engine decides.
     @Test func typesEnglishThenKoreanWord() {
         type(session(), "hellodnjfem githubtjqj ")

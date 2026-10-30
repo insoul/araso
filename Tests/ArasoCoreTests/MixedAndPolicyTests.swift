@@ -13,6 +13,8 @@ let splitting = SplittingEngine(base: sharedEngine, english: sharedEngine.englis
         ("GitHubdp", "GitHub에"), ("iPhonedptj", "iPhone에서"),
         // Acronyms starting on a Korean shift key, typed in capitals throughout.
         ("TVdp", "TV에"), ("QAfmf", "QA를"), ("RNdms", "RN은"),
+        // 면 after a vowel, 이면 after a consonant.
+        ("appleaus", "apple면"), ("githubdlaus", "github이면"), ("PCaus", "PC면"),
     ])
     func splitsEnglishPlusParticle(keys: String, expected: String) {
         let d = splitting.decide(keys, context: DecisionContext())
