@@ -3291,15 +3291,8 @@ public final class InputSession {
     /// has them, then asked again without it, as the dictionary does when a switch goes back.
     private func readings(of keys: String, as language: Language, decided: Language,
                           rendered: (String, Language) -> String) -> Readings? {
-        let cycle = language.cycle(for: keys, japanese: japaneseEnabled, splits: engineSplits(keys))
-        guard cycle.count > 1, let selected = cycle.firstIndex(of: language) else { return nil }
-        let remembered = engine.rememberedLanguage(keys, app: app)
-        let once = engine.correctedOnce(keys, app: app)
-        let own = remembered == nil && once == nil ? decided
-            : engine.ownDecision(keys, context: DecisionContext(app: app, japanese: japaneseEnabled)).language
-        return Readings(texts: cycle.map { rendered(keys, $0) }, languages: cycle, selected: selected,
-                        own: cycle.firstIndex(of: own), remembered: remembered.flatMap { cycle.firstIndex(of: $0) },
-                        once: once.flatMap { cycle.firstIndex(of: $0) })
+        WordReadings.readings(keys: keys, shown: language, decided: decided, japanese: japaneseEnabled,
+                              engine: engine, app: app, rendered: rendered)
     }
 
     /// The word being composed as the marked text, with its boundary while it is held.
