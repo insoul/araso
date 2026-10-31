@@ -173,4 +173,50 @@ public enum DubeolsikLayout {
         guard key.isASCII, let lowered = key.lowercased().first else { return nil }
         return lower[lowered]
     }
+
+    /// The 2-set keys that type `hangul` (complete syllables and compatibility jamo), as the
+    /// letters of `LatinLayout.current`: what the fixed modes hand the engine for a word already on
+    /// screen. A compound vowel or final is its two keys (의 → dml, 값 → rkqt), a shifted jamo its
+    /// capital (뗘 → Eu). nil for an empty string or any other character (a letter, a symbol).
+    public static func keys(for hangul: String) -> String? {
+        guard !hangul.isEmpty else { return nil }
+        var keys = ""
+        for ch in hangul {
+            guard ch.unicodeScalars.count == 1, let scalar = ch.unicodeScalars.first else { return nil }
+            let jamos: [Character]
+            if (0xAC00...0xD7A3).contains(scalar.value) {
+                let index = Int(scalar.value - 0xAC00)
+                let jong = Jamo.jongseong[index % 28]
+                jamos = [Jamo.choseong[index / (21 * 28)]] + parts(ofVowel: Jamo.jungseong[(index % (21 * 28)) / 28])
+                    + (jong.map(parts(ofFinal:)) ?? [])
+            } else if Jamo.isVowel(ch) {
+                jamos = parts(ofVowel: ch)
+            } else if Jamo.isConsonant(ch) {
+                jamos = parts(ofFinal: ch)
+            } else {
+                return nil
+            }
+            for jamo in jamos {
+                guard let seat = seatOfJamo[jamo] else { return nil }
+                keys.append(LatinLayout.current.character(onSeat: seat))
+            }
+        }
+        return keys
+    }
+
+    /// The QWERTY seat of each jamo: `lower` and `shifted` turned around.
+    private static let seatOfJamo: [Character: Character] = {
+        var seats: [Character: Character] = [:]
+        for (key, jamo) in lower { seats[jamo] = key }
+        for (key, jamo) in shifted { seats[jamo] = key }
+        return seats
+    }()
+
+    private static let vowelParts: [Character: [Character]] =
+        Dictionary(uniqueKeysWithValues: Jamo.vowelCombos.map { ($1, Array($0)) })
+
+    private static func parts(ofVowel vowel: Character) -> [Character] { vowelParts[vowel] ?? [vowel] }
+    private static func parts(ofFinal final: Character) -> [Character] {
+        Jamo.finalSplits[final].map { [$0.0, $0.1] } ?? [final]
+    }
 }
