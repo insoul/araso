@@ -1,9 +1,11 @@
 import Cocoa
+import ArasoCore
 
-/// A white A shown for a moment under the caret when Araso pauses (struck through, on gray) or
-/// resumes in a text field (on the accent color). The menu bar icon can't show it (the bundle is
-/// signed, so the icon is fixed). It looks like the system's own input source indicator (macOS 26
-/// and later), centered under the caret; the joined mark doesn't read at this size.
+/// What Araso is doing, for a moment under the caret: a white A when it pauses (struck through, on
+/// gray) or resumes in a text field (on the accent color), a fixed mode's glyph when the mode switches
+/// (orange for Korean). The menu bar icon can't show it (the bundle is signed, so the icon is fixed).
+/// It looks like the system's own input source indicator (macOS 26 and later), centered under the
+/// caret; the joined mark doesn't read at this size.
 @MainActor enum PauseHUD {
     private static var panel: NSPanel?
     private static var imageView: NSImageView?
@@ -11,7 +13,15 @@ import Cocoa
     private static var shown = 0
 
     /// The system indicator's capsule.
-    private static let size = NSSize(width: 30, height: CaretPanel.indicatorHeight)
+    static let size = NSSize(width: 30, height: CaretPanel.indicatorHeight)
+
+    /// The bundle's icons: the modes' glyphs (drawn by make-icon.swift). nil outside an app bundle
+    /// (development).
+    static func icon(_ name: String) -> NSImage? {
+        let image = Bundle.main.url(forResource: name, withExtension: "tiff").flatMap(NSImage.init(contentsOf:))
+        image?.isTemplate = true
+        return image
+    }
 
     private static let icons = (on: letter(slashed: false), paused: letter(slashed: true))
 
@@ -42,16 +52,47 @@ import Cocoa
         return image
     }
 
+    /// The icon that stands for `mode`: A/한 for the automatic mode (struck through while the
+    /// text field is paused), 한 and A for the fixed ones.
+    /// Paused, any mode shows the automatic mode's icon struck through: Araso does nothing there.
+    static func icon(for mode: Mode, paused: Bool = false) -> NSImage? {
+        if paused { return icon("ArasoAutoPaused") }
+        switch mode {
+        case .auto: return icon("ArasoAuto")
+        case .korean: return icon("ArasoKorean")
+        case .english: return icon("ArasoEnglish")
+        }
+    }
+
+    static func label(for mode: Mode) -> String {
+        switch mode {
+        case .auto: return L("Araso: automatic")
+        case .korean: return L("Araso: Korean")
+        case .english: return L("Araso: English")
+        }
+    }
+
+    /// The mode just switched to, for a moment under the caret.
+    static func show(mode: Mode, caret: NSRect) {
+        guard let image = icon(for: mode) else { return }
+        show(image, label: label(for: mode), fill: CaretPanel.fill(for: mode), caret: caret)
+    }
+
     /// `caret` is the caret's line in screen coordinates, or `.zero` when the app doesn't say.
     static func show(paused: Bool, caret: NSRect) {
+        show(paused ? icons.paused : icons.on, label: paused ? L("Araso paused") : L("Araso resumed"),
+             fill: paused ? Paper.reset : nil, caret: caret)
+    }
+
+    private static func show(_ image: NSImage, label: String, fill: NSColor? = nil, caret: NSRect) {
         let (panel, imageView) = make()
-        imageView.image = paused ? icons.paused : icons.on
-        imageView.setAccessibilityLabel(paused ? L("Araso paused") : L("Araso resumed"))
-        var fill = paused ? Paper.reset.cgColor : CaretPanel.indicatorFill.cgColor
-        panel.contentView?.effectiveAppearance.performAsCurrentDrawingAppearance {
-            fill = paused ? Paper.reset.cgColor : CaretPanel.indicatorFill.cgColor
-        }
-        panel.contentView?.layer?.backgroundColor = fill
+        imageView.image = image
+        imageView.setAccessibilityLabel(label)
+        // `Paper`'s colors are dynamic: they resolve under the panel's appearance.
+        let color = fill ?? CaretPanel.indicatorFill
+        var resolved = color.cgColor
+        panel.contentView?.effectiveAppearance.performAsCurrentDrawingAppearance { resolved = color.cgColor }
+        panel.contentView?.layer?.backgroundColor = resolved
         panel.setFrame(NSRect(origin: CaretPanel.origin(for: size, caret: caret, gap: CaretPanel.indicatorGap, centered: true), size: size),
                        display: true)
         panel.alphaValue = 1

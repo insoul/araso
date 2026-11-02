@@ -276,11 +276,75 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
   `araso-cli --type`.
 - The pause key (`Settings.pauseKey`: a right modifier tap, by default ⌘, read from flagsChanged, or a
   shortcut caught in keyDown, both in `InputController`) pauses the session until it is pressed again,
-  `activate`, or a settings change (a fresh session). The menu icon can't change, so `PauseHUD`
+  `activate`, a mode switch, or a settings change (a fresh session). The menu icon can't change, so `PauseHUD`
   shows a white A under the caret for a moment, struck through on gray when paused (a shortcut caught in
-  keyDown, F18, pauses on the next turn of the run loop: cmux typed abcd + F18 as ~) (drawn at
+  keyDown, F18, pauses on the next turn of the run loop, as a fixed mode's ⌘ does: cmux typed abcd + F18 as ~) (drawn at
   runtime: the joined mark doesn't read at this size), for the menu's toggle too. It copies the system's input source
   indicator, measured on screen: size, gap, and the accent color's components taken as Display P3.
+- **Fixed modes** (`Mode`: `auto`, `korean`, `english`, one value for the whole input method in
+  `Runtime.mode`; all of it in `docs/fixed-mode.md`, Korean): no deciding. Opt-in
+  (`Settings.fixedModes`, off by default, its own settings tab): off, the mode stays `auto`, the
+  fixed mode and Korean/English keys go to the app, and the menu bar item and the input menu's modes
+  are gone. An app can name a mode (`AppPolicy.mode`: `auto`, `fixed`) that applies when another
+  app's text field was active before (`InputController.enterApp`, `Runtime.frontApp`). `FixedSession` composes one syllable under the underline (`korean`)
+  or passes every key (`english`); `InputController` keeps one per text field beside the automatic
+  `InputSession` and routes keys by `Runtime.mode`, settling the old session on a switch. In a fixed
+  mode the Korean/English key (`Settings.languageKey`, else the pause key, which then doesn't pause
+  there: `pauseKeySwitchesLanguage`) only switches: `FixedModeCoordinator.toggle` commits the
+  syllable and names the other mode, no word changed (a ⌘ that also turned the word before the
+  caret, cycling word and mode on presses in a row, confused the user; 2026-10-31). The switch key
+  turns the word before the caret into the other script whatever the engine says, the mode kept
+  (`CaretWord.word`: one script, of a word of both the last one's run, so ㅁㅇㅇ typed right after
+  the add a ⌥ made turns on its own, and in a terminal too, `FixedWordSwitch.typedWord`; in the Korean mode the next jamo after a
+  Korean reading composes with its last syllable, 관ㄹ + ㅣ → 관리, `FixedSession.resume(syllable:)`; 2-set reverse map `DubeolsikLayout.keys(for:)`; right after
+  one Space the word before it), with `FixedWordSwitch`'s list (`WordReadings`, `otherFirst`: the
+  other script, then the mixed reading; `DictionaryEngine.learn` on the next key, not for a word of
+  two keys or fewer, `learnedKeys`: gh as 호 only bent the automatic mode's short words), the mode
+  shown after the list in a capsule of its own, as `PauseHUD` shows it (`StripHUD.modeTag`; Korean
+  orange, the user's Hammerspoon IMEHint color, `CaretPanel.koreanFill`; the thumb too on a Korean reading, halfway to it on a mixed one,
+  `CaretPanel.fill(for: Language)`, in the automatic mode's list as well); a ⌘ with it open switches, the list handed to the
+  next mode's coordinator open (`handOverList`, `takeOverList`), and the list stays where it opened
+  (`InputController.fixedStripPlace`: asked right after a write, Orca answered its window's corner).
+  In a terminal a ⌘ hands what the session knew is before the caret, the word being typed or the
+  one a Space ended, to the next mode's session (`FixedModeCoordinator.left`, `takeOver(left:)`),
+  so ⌥ goes on there as in a text view.
+  - Terminals: `FixedSession.run` is what the session typed since the last boundary; `observe`
+    compares it with the app's text before each key, in English only (Orca's terminal gives the
+    first letter back, then not; two letters or more count as given back). Korean shows nothing:
+    what the session put in stays in Orca's hidden text area, and Chromium reports the syllable
+    being composed away from the caret in a text field too (Claude's app, taken for a terminal:
+    its ㄴㅅㅁ + ⌘ came out with three DELs as text; 2026-10-30).
+    An app in the Terminals group is one whatever it shows (`FixedSession.isTerminal`): Orca's text
+    area gave two letters back now and then, and ⌥ then turned letters the shell had deleted.
+    What a run showed carries over per text field and per app (`heldBefore`, `fixedHeldByApp` in
+    user defaults), for a run too short to show. When the app doesn't hold it (`runIsOnlyHere`),
+    ⌥ takes the run out with one DEL per character, which a shell's line editor takes as a
+    backspace (`CaretWord.retype`), outside a key event, as marked text committed at once, since
+    Chromium hands the page only a composition committed then; a syllable being composed isn't
+    there yet, so the reading takes the marked text's place (`pending`). A switch key caught in
+    keyDown (F18) puts its write off to the next turn of the run loop (`InputController.fixedToggle`,
+    `hideFromPage` meanwhile): Ghostty-based terminals (cmux) send what goes in during a key that
+    isn't a letter as that key's escape sequence (호 + F18 typed ~). A click or a caret moved
+    without a key isn't seen.
+  - TextEdit applies none of a key's writes before the next one reads the text, and with marked
+    text there it replaces only that, whatever range is given: a ⌥ on a syllable being composed
+    commits it and turns the word on the next run loop turn (`commitBeforeToggle`).
+  - Right ⌘ acting as it goes down (so a fast next letter isn't ⌘F) doesn't work: an app takes a
+    ⌘ key equivalent before the input method sees it, and Orca sends some modifier events twice.
+    The user maps right ⌘ to F18 in Karabiner and sets the pause key to F18 (2026-10-29). The mode shows under the caret (`PauseHUD.show(mode:)`) and in Araso's own
+  `NSStatusItem` (`ModeStatusItem`; the process is raised from background-only to accessory for it).
+  The fixed mode key (`Settings.fixedModeKey`, ⌘⇧Space by default; as a tap it wins over a switch
+  key on the same key, as the pause key does) toggles automatic ↔ the fixed mode used last.
+  ⌘Space reaches the input method's keyDown only while nothing global holds it (Spotlight's
+  symbolic hotkey 64 off, no launcher on it), hence not the default. Chromium apps hand the page a
+  key the input method took without composing (⌘⇧Space typed a space in Orca), so a shortcut taken
+  in keyDown sets invisible marked text for a moment (`hideFromPage`); a modifier tap needs none
+  but acts only on release, which the user found too slow (2026-10-29).
+  Not Caps Lock: on macOS 27 it never reaches an input method (WindowServer resets the lock at
+  each press; 2026-10-28). A modifier tap arrives in every app, through flagsChanged.
+  Not IMK input modes: on macOS 27 the system lists modes of a third-party IMK bundle nowhere
+  (System Settings, the input menu, ⌃Space), and `TISEnableInputSource` can't enable them, though
+  TIS registers and selects them (spike, 2026-10-28, `docs/fixed-mode.md`).
 - After a word ends with Space or punctuation, only the word is inserted and `handle` returns
   false, so the app types the key itself, as the system Korean IME does. Inserting "word + space"
   left a stray character in Ghostty. Test harnesses must insert the passed-on key themselves.
@@ -348,7 +412,10 @@ run `scripts/install.sh` again afterwards.
   `.fixedSize(horizontal: false, vertical: true)` text above its `List` left the whole window blank.
 
 **Per-app policy** (`AppPolicy.swift`): in `apps.json`, `"*"` is the user's default and an app
-entry names only the keys that differ; a key ending in `.` matches as a prefix. There is no
+entry names only the keys that differ; a key ending in `.` matches as a prefix. `"@terminals"` is
+the Terminals group (`AppPolicies.terminalsKey`): an entry with its `apps`, which follow it over the
+default, an app's own entry coming over the group's (`base(for:)`); joining the group drops the
+app's own entry. There is no
 built-in app list, so add an entry only when the user asks for one.
 - `japanese` (an app's entry only; nil follows `Settings.japanese`) turns Japanese on or off in one
   app. The engine is shared, so it has the Japanese model whenever Japanese is on in the settings or

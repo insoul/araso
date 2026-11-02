@@ -34,6 +34,9 @@ public protocol TextClient: AnyObject {
     /// input method, and the caret it reports catches up with an insert only after this key (Terminal,
     /// real keys, 2026-11-05): a guess stays marked while its list is open, so those keys still work.
     var keysOnlyWhileMarked: Bool { get }
+    /// Writes come outside a key press (a modifier tap, a menu, a click): Chromium hands the page
+    /// only a composition committed then, not text put in (`CaretWord.retype`).
+    var outsideKeyEvent: Bool { get }
 }
 
 public extension TextClient {
@@ -42,6 +45,7 @@ public extension TextClient {
     var insertsRightAfterAnInsert: Bool { true }
     var dropsEmptyInserts: Bool { false }
     var keysOnlyWhileMarked: Bool { false }
+    var outsideKeyEvent: Bool { false }
 
     /// A client that draws no clauses shows the plain marked text.
     func setMarkedText(_ text: String, selectedClause: NSRange, replacing range: NSRange?) {
@@ -211,6 +215,12 @@ public final class InputSession {
         public let text: String
         public let language: Language
         public var learning: DictionaryEngine.Learning = .forGood
+
+        public init(text: String, language: Language, learning: DictionaryEngine.Learning = .forGood) {
+            self.text = text
+            self.language = language
+            self.learning = learning
+        }
     }
 
     struct Committed {
@@ -1274,7 +1284,7 @@ public final class InputSession {
     /// `./` or `../` at its start, a path that starts with `/` and has another, `@` after
     /// something (an email; `@홍길동` is a mention) or `localhost:`. A lone `.` or `/` isn't one:
     /// L.A.로, TV/라디오 and 남/여 are Korean.
-    static func hasURLMarker(_ run: String) -> Bool {
+    nonisolated static func hasURLMarker(_ run: String) -> Bool {
         run.contains("://") || run.contains("localhost:")
             || ["www.", "~/", "./", "../"].contains(where: run.hasPrefix)
             || (run.hasPrefix("/") && run.dropFirst().contains("/"))

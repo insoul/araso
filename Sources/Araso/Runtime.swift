@@ -1,5 +1,6 @@
 import ArasoCore
 import Cocoa
+import InputMethodKit
 
 /// What every input controller shares: settings, the decision engine and the kanji converter.
 /// A change bumps `generation`; each controller then commits what it was composing and
@@ -24,6 +25,12 @@ final class Runtime {
     /// macOS activates the terminal's controller (and FocusLost after), so a controller
     /// activated in that app catches up on it.
     private(set) var lastVim: (signal: VimSignal, app: String?)?
+    /// What the keys do everywhere: decided per word, or typed as Korean or English (`Mode`).
+    /// Not a setting: switching it keeps every session, only the next key goes to the mode's session.
+    private(set) var mode: Mode = .auto
+    /// The app whose text field was activated last: a mode an app names applies when it comes to
+    /// the front, not on each of its fields (`InputController.enterApp`).
+    var frontApp: String?
 
     private init() {
         AppPolicies.migrateSwitchKey()
@@ -35,6 +42,7 @@ final class Runtime {
         japaneseLoaded = Self.needsJapanese(settings)
         engine = Self.makeEngine(japanese: japaneseLoaded)
         converter = japaneseLoaded ? Self.makeConverter(settings) : nil
+        showIndicator()
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: SettingsNotice.changed, object: nil, queue: .main) { note in
             let kanjiReset = note.object as? String == SettingsNotice.kanjiReset
@@ -85,9 +93,44 @@ final class Runtime {
         return session
     }
 
+    /// A fixed mode's session and keys for one text field (`FixedModeCoordinator`).
+    /// A fixed mode's coordinator for `app`, a terminal when it is in the Terminals group.
+    func makeCoordinator(_ language: FixedLanguage, app: String?) -> FixedModeCoordinator {
+        let session = FixedSession(language: language)
+        session.isTerminal = app.map(AppPolicies.load().terminalApps.contains) ?? false
+        return FixedModeCoordinator(language: language, session: session, engine: engine, app: app)
+    }
+
     /// The user's text replacements, read again whenever a text field becomes active, so an edit
     /// in System Settings applies without a restart.
     var textReplacements: [String: [String]] { TextReplacements.shared.entries }
+
+    /// Switches the mode: the menu bar item follows, and a fixed mode is remembered as the one to
+    /// come back to from the automatic mode.
+    func setMode(_ new: Mode) {
+        guard settings.fixedModes || new == .auto else { return }
+        mode = new
+        if let language = new.fixedLanguage { FixedModeDefaults.lastFixedMode = language }
+        showIndicator()
+    }
+
+    /// The fixed mode to switch to from the automatic mode: the one used last.
+    var fixedMode: Mode { Mode(FixedModeDefaults.lastFixedMode) }
+
+    /// Araso's menu bar item with the mode, while the setting has it on, struck through while the
+    /// text field in front is paused, in any mode.
+    func showIndicator() {
+        let paused = active?.isPaused == true
+        // Only with the fixed modes on: without them there is no mode to show or choose.
+        ModeStatusItem.update(mode, paused: paused, shown: settings.menuBarIndicator && settings.fixedModes) { [weak self] chosen in
+            // Through the text field in front, so what it was composing goes in first.
+            if let active = self?.active {
+                active.switchMode(to: chosen, client: active.client() as IMKTextInput?)
+            } else {
+                self?.setMode(chosen)
+            }
+        }
+    }
 
     /// Saves a settings change and applies it. Starts from the file, not from memory: the
     /// settings window may have written it a moment ago.
@@ -149,10 +192,14 @@ final class Runtime {
         }
         settings = new
         Localization.language = new.displayLanguage
+        // The fixed modes turned off: every text field decides again (the next key settles the
+        // fixed session it was typing in).
+        if !new.fixedModes { mode = .auto }
         LatinLayout.active = new.latinLayout
         KoreanLayout.active = new.koreanLayout
         LatinLayout.activeRomaji = new.japaneseLayout
         generation += 1
+        showIndicator()
     }
 
     /// The settings window changed files: read them again.

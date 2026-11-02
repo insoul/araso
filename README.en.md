@@ -60,7 +60,7 @@ Hello, worldhasaishonopuroguramudesu␣.           →  Hello, worldは最初の
 
 - [Why](#why)
 - [Install](#install) · [Updates](#updates) · [Moving from an earlier name](#moving-from-seamtype) · [Uninstall](#uninstall)
-- [Keys](#keys) · [Language switch keys](#language-switch-keys) · [Typo guesses](#typo-guesses) · [Undo after commit, and learning](#undo-after-commit-and-learning) · [Text replacements](#text-replacements) · [Pause](#pause) · [vim](#vim)
+- [Keys](#keys) · [Language switch keys](#language-switch-keys) · [Typo guesses](#typo-guesses) · [Undo after commit, and learning](#undo-after-commit-and-learning) · [Text replacements](#text-replacements) · [Pause](#pause) · [Fixed modes](#fixed-modes) · [vim](#vim)
 - [Settings](#settings) · [Settings files](#settings-files)
 - [How it decides](#how-it-decides) · [Held-out results](#held-out-results)
 - [Known limits](#known-limits)
@@ -259,7 +259,7 @@ While a word is being typed it is underlined and shows the language Araso expect
 | Return | commit only (press again for a newline or to send; a setting) | commit as shown, kana or live-converted kanji (no newline) |
 | ⌃K / F7, ⌃J / F6 | (the app's shortcut) | katakana / hiragana (Space flips, Return commits) |
 | Tab, arrows, ⌘/⌃/⌥ | commit, the app gets the key (⌘ commits the moment it goes down, so ⌘V pastes after the word and a delete on ⌘⌫ doesn't skip it) | same |
-| **Right ⌘** (tapped on its own; a setting) | [pause](#pause) / resume Araso in this text field | same |
+| **Right ⌘** (tapped on its own; a setting) | [pause](#pause) / resume Araso in this text field; in a [fixed mode](#fixed-modes), switch Korean/English | same |
 
 <details>
 <summary>While converting (candidate window open)</summary>
@@ -468,7 +468,8 @@ it does with the system's input. English shortcuts are decided as usual.
 
 Where every key is a command, like lazygit or htop in a terminal, tap **right ⌘** on its own. The
 word in progress goes in, and in that text field keys go through as typed. Tap again, move to
-another app or text field, or change a setting, to resume.
+another app or text field, switch to or from a [fixed mode](#fixed-modes), or change a setting,
+to resume.
 
 Each tap shows an A under the caret for a moment, like the input source indicator,
 struck through on gray when paused. The menu bar icon doesn't change, so to check later, look for the tick
@@ -478,6 +479,54 @@ Change the pause key under **Keys** in the settings window: right ⌘, ⌥, ⇧ 
 recorded shortcut (one with ⌘, ⌃ or ⌥, like ⌃⌥P, or a function key alone), or none. A key that
 switches languages (right ⌥ or ⇧, ⌥Space) or types kana (⌃J, ⌃K, F6, F7) can't be chosen. A
 shortcut the app also has in its menus may reach the app first.
+
+### Fixed modes
+
+Where deciding doesn't fit (a web field that cuts the composition at every key, short words that
+flip), type in one language. They are off by default: turn on "Use fixed modes" under **Fixed
+Modes** in the settings window (`fixedModes` in `settings.json`). Then pick **Araso: Korean** or
+**Araso: English** from the input menu or Araso's own menu bar item. The input source stays Araso;
+the mode applies in every text field. Off, the fixed mode key and the Korean/English key go to the
+app, and the menu bar item and the input menu's modes are gone.
+
+- **Korean**: one syllable at a time under the underline, as macOS's 2-set types, no deciding.
+  **English**: keys go in as typed. There is no Japanese in the fixed modes.
+- **Right ⌘** (the Korean/English key, the pause key unless set): switches between Korean and
+  English. A syllable being composed goes in as it is; no word changes. To turn the word before the
+  caret, tap right ⌥.
+  - Another key can do it: "Korean/English key" under **Fixed Modes** in the settings window. The pause
+    key then pauses in a fixed mode too.
+- **Right ⌥** (the language switch key): turns the word before the caret between Korean and
+  English whatever Araso reads it as, and keeps the mode, with its readings listed. Again, the next
+  reading (English + particle, `cm에`), then the word as typed; a digit picks one. Right after one
+  Space it turns the word before it, the Space kept (`호 ` → `gh `). Of Korean and English with
+  nothing between, it turns the last one (`ㅁㅇㅇ` typed right after the `add` a ⌥ made: that `ㅁㅇㅇ`
+  only). In the Korean mode a jamo typed right after a Korean reading composes with its last
+  syllable (`rhksf` → ⌥ `관ㄹ` → ⌘ → `ㅣ` → `관리`). The reading left is recorded by
+  the same rules ([learning](#undo-after-commit-and-learning)), except for a word of two keys or
+  fewer (`gh` → `호`, `ci` → `챠`), which would only bend the automatic mode's short words. After the list
+  the mode in force shows in a capsule of its own (`한` orange, `A` blue, as under the caret when it
+  switches), and the selected reading takes the same colors: orange for Korean, between the two for
+  English and Korean mixed; a ⌘ with the list open switches the mode and leaves the
+  list open. With right ⌥ as the pause key, ⌥ switches modes and shows no readings.
+- In an app that doesn't give the text back, such as a terminal, Araso remembers what it typed
+  since the last boundary (Space, punctuation, Return, an arrow, a shortcut…), sends that many DELs
+  and types the new reading (a shell's line editor, such as zsh's, takes DEL as a backspace), after
+  a ⌘ switched the mode too. Not after the caret moved or a click.
+- **⌘⇧Space** (the fixed mode key): between the automatic mode and the fixed mode used last.
+  Under **Fixed Modes** in the settings window a modifier tapped alone (right ⇧ and so on), another
+  shortcut, or off work too. For ⌘Space, first turn Spotlight's off in System Settings → Keyboard →
+  Keyboard Shortcuts → Spotlight: it never arrives while Spotlight or Raycast uses it. Not Caps
+  Lock, which macOS handles before an input method sees it. **Araso: automatic** in the input menu
+  or the menu bar item also goes back.
+- **Mode per app**: under **Apps**, an app (or the Terminals group, or the default) can name a
+  "Mode", automatic or fixed, to switch to when it comes to the front; fixed is the fixed mode used
+  last. Within one app the mode stays as you left it. `mode` in `apps.json` (`"auto"`, `"fixed"`);
+  shown and applied only with the fixed modes on.
+
+Each switch shows `한`, `A` or `A/한` (automatic) under the caret for a moment. The input source's icon
+can't change, so Araso puts a menu bar item of its own up with the mode ("Show the mode in the menu
+bar" under **Keys** turns it off; clicking it picks a mode).
 
 ### vim
 
@@ -510,7 +559,8 @@ are decided again at the shell.
 
 From the input menu (the menu bar, while Araso is selected) you can:
 
-- pause Araso in this text field (like the pause key)
+- pause Araso in this text field (like the pause key); in a fixed mode, switch Korean/English (and pause, with a Korean/English key of its own)
+- pick the mode: automatic, Korean, English ([Fixed modes](#fixed-modes))
 - turn word conversion on or off for the app in front, set its conversion threshold
   (Normal/Strict), whether Esc switches languages, whether the word is held after Space or
   punctuation and whether Japanese is on in it, or drop its settings. Those are greyed while
@@ -525,7 +575,8 @@ The settings window has these panes, and changes apply at once.
 | --- | --- |
 | Languages | converting words on or off, Japanese on or off, the Layouts card (Hangul: 2-set, 3-set final, 3-set 390; English and romaji: QWERTY, Colemak, Colemak-DH), Japanese input and its options, resetting the kanji candidate order |
 | Keys | the language switch keys, Return, the pause key |
-| Apps | how sure a word must be to convert (Normal, Strict) and per-app behavior: Japanese, switch keys, after Space / punctuation (`apps.json`) |
+| Fixed Modes | use fixed modes, the fixed mode key, the Korean/English key and the menu bar indicator |
+| Apps | how sure a word must be to convert (Normal, Strict), the Terminals group (apps sharing settings) and per-app behavior: Japanese, switch keys, after Space / punctuation, mode (with the fixed modes on) (`apps.json`) |
 | Dictionary | words you added and words learned, in one list (`dictionary.json`): **+** to type keys and pick their reading (English, Korean, Japanese) and app (also read so with a particle after them: add `js` as English and get `js에서는`); from a row's ⋯, keep a learned word for good or remove it. A word corrected once shows how long until it's forgotten |
 | Try Typing | how each word was decided, with scores, and adding its keys to the dictionary |
 | About | version, what changed, updates, uninstall |
@@ -552,6 +603,10 @@ restart the input method: `pkill -x Araso`.
 | `returnConfirmsOnly` | on | Return on an underlined word only confirms it. Off, the app gets that Return too (a Japanese phrase is still only confirmed). |
 | `fixSlips` | off | A word one slipped key away from a Korean word, which can't be Korean as typed, goes in as that word at its end ([typo guesses](#typo-guesses)). Delete right after undoes it. |
 | `pauseKey` | `"rightCommand"` | The pause key (see [Pause](#pause)): `"rightCommand"`, `"rightOption"`, `"rightShift"` or `"rightControl"` tapped alone, `"off"`, or a shortcut such as `{ "keyCode": 35, "modifiers": ["control", "option"], "key": "P" }`. The older `"rightCommandPause": false` reads as `"off"`. |
+| `fixedModes` | off | Use the [fixed modes](#fixed-modes). Off, the two keys below, the menu bar item and each app's mode do nothing. |
+| `fixedModeKey` | ⌘⇧Space | The key between the automatic mode and the fixed mode used last (see [Fixed modes](#fixed-modes)), in `pauseKey`'s format. |
+| `languageKey` | (none) | The key that switches Korean/English in a fixed mode; without it `pauseKey` does. In `pauseKey`'s format. |
+| `menuBarIndicator` | on | Araso's own menu bar item showing the mode (with `fixedModes` on). |
 | `fullWidthDigits` | off | Numbers after Japanese come out full-width (`１２３`, `０３－１２３４` in addresses and phone numbers), underlined, with Space offering `123` (half-width) or conversions like `三月`. |
 | `fullWidthSpace` | off | Space after Japanese types a full-width space (`　`). ⇧Space types the other width (full-width while this is off). |
 | `latinLayout` | `"qwerty"` | The layout English and romaji are typed on; also `"colemak"` or `"colemakDH"`. Korean stays on its usual keys (QWERTY's) whatever the layout. Words learned on one layout are learned again on another: their keys differ. |
@@ -579,12 +634,14 @@ With live conversion:
 
 `"*"` is your default for every app; an app (by bundle identifier) names only the keys that differ
 from it. A key ending in `.` matches as a prefix, the longest one when several do. No app is listed
-unless you list it.
+unless you list it. `"@terminals"` is the Terminals group: the apps in its `apps` follow it instead
+of the default, and an app's own entry comes before the group's.
 
 ```json
 { "*":                     { "switchKeys": ["escape", "shiftEscape"] },
+  "@terminals":            { "apps": ["com.apple.Terminal", "com.mitchellh.ghostty"],
+                             "conversionThreshold": 0.97, "holdSpace": true, "mode": "fixed" },
   "com.microsoft.VSCode":  { "switchKeys": ["rightOption", "shiftEscape"] },
-  "com.apple.Terminal":    { "conversionThreshold": 0.97 },
   "com.example.Game":      { "enabled": false } }
 ```
 
@@ -596,6 +653,7 @@ unless you list it.
 | `holdSpace` | `false` | Space or a punctuation mark (not a digit) goes inside the underline instead of ending the word. Like a word being typed, a switch key changes it and Delete deletes; the next word puts it in with that character. For terminals, which can't change a committed word, so set per app only (not in `"*"`); Return only confirms it, and text replacements don't fire. |
 | `fullWidth` | `true` | `false` keeps numbers and spaces half-width in this app whatever the full-width settings say (terminals, code editors). |
 | `japanese` | none | Japanese in this app. Left out, it follows `japanese` in `settings.json`; `false` decides words here between Korean and English only (no conversion, no live conversion) even with Japanese on, and `true` types Japanese here even with it off. Per app only. |
+| `mode` | none | The mode to switch to when this app comes to the front: `"auto"`, or `"fixed"` (the fixed mode used last); left out, the mode in force stays. Only with `fixedModes` on in `settings.json`. |
 
 </details>
 

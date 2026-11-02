@@ -19,6 +19,12 @@ public enum SwitchKey: String, Codable, CaseIterable, Sendable {
     static func list(_ keys: Set<SwitchKey>) -> [SwitchKey] { allCases.filter(keys.contains) }
 }
 
+/// The mode an app's text field puts Araso in when the app comes to the front, with the fixed
+/// modes turned on (`Settings.fixedModes`): deciding per word, or the fixed mode used last.
+public enum AppMode: String, Codable, CaseIterable, Sendable {
+    case auto, fixed
+}
+
 /// How eagerly Araso converts in a given app.
 public struct AppPolicy: Codable, Equatable, Sendable {
     /// When false, Araso passes every key through (plain English typing).
@@ -44,18 +50,21 @@ public struct AppPolicy: Codable, Equatable, Sendable {
     /// (`Settings.japanese`). Off, words are decided between Korean and English only, as with
     /// Japanese off everywhere. Only an app's entry sets it: the Languages tab is the default.
     public var japanese: Bool?
+    /// The mode Araso goes to when this app comes to the front; nil keeps the one in force.
+    public var mode: AppMode?
 
     public static let standardSwitchKeys: Set<SwitchKey> = [.rightOption, .shiftEscape]
 
     public init(enabled: Bool = true, conversionThreshold: Double = 0.5,
                 switchKeys: Set<SwitchKey> = AppPolicy.standardSwitchKeys, holdSpace: Bool = false,
-                fullWidth: Bool = true, japanese: Bool? = nil) {
+                fullWidth: Bool = true, japanese: Bool? = nil, mode: AppMode? = nil) {
         self.enabled = enabled
         self.conversionThreshold = conversionThreshold
         self.switchKeys = switchKeys
         self.holdSpace = holdSpace
         self.fullWidth = fullWidth
         self.japanese = japanese
+        self.mode = mode
     }
 
     /// Whether Japanese is on here, given the Languages tab's setting.
@@ -75,18 +84,24 @@ public struct AppPolicy: Codable, Equatable, Sendable {
         public var holdSpace: Bool?
         public var fullWidth: Bool?
         public var japanese: Bool?
+        public var mode: AppMode?
+        /// A group's apps (`AppPolicies.terminalsKey`); an app's entry has none.
+        public var apps: [String]?
         /// 0.1.8 and earlier: true sent Esc to the app, false made it switch. Read for an entry
         /// that doesn't name `switchKeys`, as a change to the default's Esc, and kept until it does.
         var escapeToApp: Bool?
 
         public init(enabled: Bool? = nil, conversionThreshold: Double? = nil, switchKeys: Set<SwitchKey>? = nil,
-                    holdSpace: Bool? = nil, fullWidth: Bool? = nil, japanese: Bool? = nil) {
+                    holdSpace: Bool? = nil, fullWidth: Bool? = nil, japanese: Bool? = nil, mode: AppMode? = nil,
+                    apps: [String]? = nil) {
             self.enabled = enabled
             self.conversionThreshold = conversionThreshold
             self.switchKeys = switchKeys
             self.holdSpace = holdSpace
             self.fullWidth = fullWidth
             self.japanese = japanese
+            self.mode = mode
+            self.apps = apps
         }
 
         /// The keys of `policy` that differ from `base`.
@@ -96,7 +111,8 @@ public struct AppPolicy: Codable, Equatable, Sendable {
                       switchKeys: policy.switchKeys == base.switchKeys ? nil : policy.switchKeys,
                       holdSpace: policy.holdSpace == base.holdSpace ? nil : policy.holdSpace,
                       fullWidth: policy.fullWidth == base.fullWidth ? nil : policy.fullWidth,
-                      japanese: policy.japanese == base.japanese ? nil : policy.japanese)
+                      japanese: policy.japanese == base.japanese ? nil : policy.japanese,
+                      mode: policy.mode == base.mode ? nil : policy.mode)
         }
 
         /// The app's switch keys follow the default again, 0.1.8's `escapeToApp` gone with them.
@@ -115,11 +131,12 @@ public struct AppPolicy: Codable, Equatable, Sendable {
                              switchKeys: keys,
                              holdSpace: holdSpace ?? base.holdSpace,
                              fullWidth: fullWidth ?? base.fullWidth,
-                             japanese: japanese ?? base.japanese)
+                             japanese: japanese ?? base.japanese,
+                             mode: mode ?? base.mode)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case enabled, conversionThreshold, switchKeys, holdSpace, fullWidth, japanese, escapeToApp
+            case enabled, conversionThreshold, switchKeys, holdSpace, fullWidth, japanese, mode, apps, escapeToApp
         }
 
         public init(from decoder: Decoder) throws {
@@ -134,6 +151,8 @@ public struct AppPolicy: Codable, Equatable, Sendable {
             holdSpace = value(.holdSpace)
             fullWidth = value(.fullWidth)
             japanese = value(.japanese)
+            mode = (value(.mode) as String?).flatMap(AppMode.init(rawValue:))
+            apps = value(.apps)
             escapeToApp = value(.escapeToApp)
         }
 
@@ -145,6 +164,8 @@ public struct AppPolicy: Codable, Equatable, Sendable {
             try c.encodeIfPresent(holdSpace, forKey: .holdSpace)
             try c.encodeIfPresent(fullWidth, forKey: .fullWidth)
             try c.encodeIfPresent(japanese, forKey: .japanese)
+            try c.encodeIfPresent(mode, forKey: .mode)
+            try c.encodeIfPresent(apps, forKey: .apps)
             // The 0.1.8 key stays until the entry names its own switch keys.
             if switchKeys == nil { try c.encodeIfPresent(escapeToApp, forKey: .escapeToApp) }
         }
@@ -154,12 +175,15 @@ public struct AppPolicy: Codable, Equatable, Sendable {
 /// Picks the policy for an app from `~/Library/Application Support/Araso/apps.json`:
 /// the `"*"` entry is the user's default, and an app's entry changes only the keys it names.
 /// Keys ending in "." match as a prefix (e.g. "com.jetbrains."). No app is listed unless the
-/// user lists it.
+/// user lists it. The terminals group (`terminalsKey`) is an entry with its apps: a member
+/// follows it over the default, and its own entry over that.
 public struct AppPolicies: Sendable {
     public var overrides: [String: AppPolicy.Override]
 
     /// The `apps.json` key of the default policy.
     public static let defaultKey = "*"
+    /// The `apps.json` key of the terminals group; a bundle identifier never starts with "@".
+    public static let terminalsKey = "@terminals"
 
     public init(overrides: [String: AppPolicy.Override] = [:]) {
         self.overrides = overrides
@@ -195,15 +219,26 @@ public struct AppPolicies: Sendable {
         return policy
     }
 
-    /// The apps the user listed (the default entry excluded).
+    /// The apps the user listed (the default entry and the group excluded).
     public var apps: [String] {
-        overrides.keys.filter { $0 != Self.defaultKey }.sorted()
+        overrides.keys.filter { $0 != Self.defaultKey && !$0.hasPrefix("@") }.sorted()
+    }
+
+    /// The terminals group's apps.
+    public var terminalApps: [String] { overrides[Self.terminalsKey]?.apps ?? [] }
+
+    /// What the terminals group's apps use unless their own entry says otherwise.
+    public var terminalsPolicy: AppPolicy {
+        overrides[Self.terminalsKey]?.applied(to: defaultPolicy) ?? defaultPolicy
     }
 
     /// Whether some app turns Japanese on itself: the Japanese model and converter are needed even
     /// with it off in the Languages tab.
     public var turnsJapaneseOn: Bool {
-        overrides.contains { $0.key != Self.defaultKey && $0.value.japanese == true }
+        overrides.contains { entry in
+            entry.key != Self.defaultKey && entry.value.japanese == true
+                && (entry.key != Self.terminalsKey || !terminalApps.isEmpty)
+        }
     }
 
     /// Whether Japanese is on somewhere, given the Languages tab's setting: there, or in an app of
@@ -212,9 +247,37 @@ public struct AppPolicies: Sendable {
     public func japaneseUsed(default japaneseOn: Bool) -> Bool { japaneseOn || turnsJapaneseOn }
 
     public func policy(for bundleIdentifier: String?) -> AppPolicy {
-        let base = defaultPolicy
-        guard let id = bundleIdentifier, id != Self.defaultKey else { return base }
-        return Self.lookup(id, in: overrides.filter { $0.key != Self.defaultKey })?.applied(to: base) ?? base
+        guard let id = bundleIdentifier, id != Self.defaultKey, !id.hasPrefix("@") else { return defaultPolicy }
+        return Self.lookup(id, in: overrides.filter { $0.key != Self.defaultKey && !$0.key.hasPrefix("@") })?
+            .applied(to: base(for: id)) ?? base(for: id)
+    }
+
+    /// What an app's own entry starts from: the terminals group's policy for its apps, else the default.
+    public func base(for bundleIdentifier: String) -> AppPolicy {
+        terminalApps.contains(bundleIdentifier) ? terminalsPolicy : defaultPolicy
+    }
+
+    /// Sets what the terminals group names, its apps kept.
+    public mutating func setTerminals(_ entry: AppPolicy.Override) {
+        var entry = entry
+        entry.apps = terminalApps
+        overrides[Self.terminalsKey] = entry
+    }
+
+    /// Puts the app in the terminals group: its own entry goes, so it follows the group.
+    public mutating func addTerminal(_ bundleIdentifier: String) {
+        guard !bundleIdentifier.hasPrefix("@"), bundleIdentifier != Self.defaultKey else { return }
+        var entry = overrides[Self.terminalsKey] ?? AppPolicy.Override()
+        entry.apps = ((entry.apps ?? []).filter { $0 != bundleIdentifier } + [bundleIdentifier]).sorted()
+        overrides[Self.terminalsKey] = entry
+        overrides[bundleIdentifier] = nil
+    }
+
+    /// Takes the app out of the terminals group: it follows the default again.
+    public mutating func removeTerminal(_ bundleIdentifier: String) {
+        guard var entry = overrides[Self.terminalsKey] else { return }
+        entry.apps = (entry.apps ?? []).filter { $0 != bundleIdentifier }
+        overrides[Self.terminalsKey] = entry
     }
 
     /// Sets the default, naming only what differs from Araso's own.
@@ -237,7 +300,7 @@ public struct AppPolicies: Sendable {
     /// nothing differs: the user added the app, only removing it takes it off the list.
     public mutating func set(_ policy: AppPolicy, for bundleIdentifier: String) {
         guard bundleIdentifier != Self.defaultKey else { return setDefault(policy) }
-        overrides[bundleIdentifier] = AppPolicy.Override(difference: policy, from: defaultPolicy)
+        overrides[bundleIdentifier] = AppPolicy.Override(difference: policy, from: base(for: bundleIdentifier))
     }
 
     /// Writes the entries to `apps.json`. Callers load, change and save, so entries for other

@@ -293,3 +293,42 @@
 "Corrected once · %ld days left" = "한 번 고침 · %ld일 남음";
 "With a particle: %@" = "조사가 붙어도: %@";
 "Examples" = "예시";
+
+/* The mode Araso is in: the HUD under the caret and the menu bar item. */
+"Araso: automatic" = "Araso: 자동";
+"Araso: paused" = "Araso: 일시정지";
+"Araso: Korean" = "Araso: 한글 고정";
+"Araso: English" = "Araso: 영문 고정";
+"Switch Korean/English" = "한글/영문 바꾸기";
+"Switch Korean/English (%@)" = "한글/영문 바꾸기 (%@)";
+/* Keys tab: the fixed modes. */
+"Keys go through as typed in that text field, for hjkl in terminal programs. Press it again to resume. In a fixed mode it switches Korean/English, unless the Korean/English key is set." = "그 입력창에서 키를 친 그대로 넘깁니다. 터미널 프로그램의 hjkl용입니다. 다시 누르면 재개합니다. 고정 모드에서는 한/영 전환 키를 따로 정하지 않았으면 이 키가 한글/영문을 바꿉니다.";
+"Fixed modes" = "고정 모드";
+"Fixed mode key" = "고정 모드 키";
+"Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). ⌘⇧Space unless changed; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too." = "단어마다 판단하는 자동 모드와 마지막에 쓴 고정 모드(한글 또는 영문, 판단 없음)를 오갑니다. 기본은 ⌘⇧Space입니다. ⌘Space로 바꾸려면 먼저 키보드 단축키에서 Spotlight의 ⌘Space를 끄세요. 입력 메뉴와 메뉴 막대 아이템으로도 바꿀 수 있습니다.";
+"Show the mode in the menu bar" = "메뉴 막대에 모드 표시";
+"Araso's own menu bar item: A/한 for deciding, 한 or A for a fixed mode. The input source's icon can't change." = "Araso가 띄우는 메뉴 막대 아이템입니다. 자동 모드는 A/한, 고정 모드는 한 또는 A. 입력 소스 아이콘은 바꿀 수 없습니다.";
+"%@ — the pause key" = "%@ — 일시정지 키";
+"%@ — the fixed mode key" = "%@ — 고정 모드 키";
+"%@ — the Korean/English key" = "%@ — 한/영 전환 키";
+"Korean/English key" = "한/영 전환 키";
+"In a fixed mode: switches Korean and English; the word before the caret stays as it is (right ⌥ turns it). Unless changed, the pause key does it there." = "고정 모드에서 한글과 영문을 바꿉니다. 캐럿 앞 단어는 그대로 둡니다(오른쪽 ⌥가 바꿉니다). 바꾸지 않으면 일시정지 키가 이 일을 합니다.";
+"Same as the pause key" = "일시정지 키와 같음";
+/* Fixed Modes tab, and each app's mode in Apps. */
+"Fixed Modes" = "고정 모드";
+"Typing in one language without deciding, switched by a key." = "단어마다 판단하지 않고 한 언어로 칩니다. 키로 한글과 영문을 바꿉니다.";
+"Use fixed modes" = "고정 모드 쓰기";
+"Korean or English only, without deciding each word, for where deciding gets in the way. Off, the keys below go to the app and the menu bar item is hidden." = "단어마다 판단하지 않고 한글이나 영문으로만 칩니다. 판단이 방해되는 곳에 씁니다. 끄면 아래 키는 앱으로 가고 메뉴 막대 아이템은 숨겨집니다.";
+"Keys and display" = "키와 표시";
+"Mode in each app" = "앱별 모드";
+"An app can switch to the automatic or the fixed mode when it comes to the front." = "앱으로 가면 자동 모드나 고정 모드로 바뀌게 할 수 있습니다.";
+"Mode" = "모드";
+"Keep" = "유지";
+"Automatic" = "자동";
+"Fixed" = "고정";
+"An app coming to the front keeps the mode in force, unless its own setting names one." = "앱으로 가도 지금 모드를 유지합니다. 앱별로 정한 모드가 있으면 그 모드로 바뀝니다.";
+"An app coming to the front switches to the automatic mode, unless its own setting names another." = "앱으로 가면 자동 모드로 바뀝니다. 앱별로 정한 모드가 있으면 그 모드로 바뀝니다.";
+"An app coming to the front switches to the fixed mode used last, unless its own setting names another." = "앱으로 가면 마지막에 쓴 고정 모드로 바뀝니다. 앱별로 정한 모드가 있으면 그 모드로 바뀝니다.";
+"The mode Araso goes to when this app comes to the front: automatic, or the fixed mode used last." = "이 앱으로 가면 바뀔 모드: 자동, 또는 마지막에 쓴 고정 모드.";
+"Terminals — apps that share these settings" = "터미널 — 같은 설정을 쓰는 앱";
+"Grey values follow the default (a terminal's, the Terminals group); anything else applies to this app only." = "흐린 값은 기본값(터미널 그룹의 앱은 터미널 설정)을 따르고, 진한 값은 이 앱에만 적용됩니다.";

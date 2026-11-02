@@ -16,6 +16,35 @@ import Cocoa
         return NSColor(displayP3Red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent, alpha: 1)
     }
 
+    /// The fixed Korean mode's orange, the user's Hammerspoon IMEHint badge's (#ff9500), so the two
+    /// say the same thing.
+    static let koreanFill = NSColor(srgbRed: 1, green: 0x95 / 255, blue: 0, alpha: 1)
+
+    /// The capsule's color for `mode` where it is shown: orange for the fixed Korean mode, else the
+    /// indicator's blue.
+    static func fill(for mode: Mode) -> NSColor {
+        mode == .korean ? koreanFill : indicatorFill
+    }
+
+    /// The thumb's color on a reading in `language`: the Korean mode's orange for Korean, halfway
+    /// between it and the blue for a mixed one (English and Korean), else the blue.
+    static func fill(for language: Language) -> NSColor {
+        switch language {
+        case .korean: return koreanFill
+        case .mixed: return mixedFill
+        default: return indicatorFill
+        }
+    }
+
+    /// The blue and the orange averaged in Display P3, where the blue is.
+    private static var mixedFill: NSColor {
+        let blue = indicatorFill
+        let orange = koreanFill.usingColorSpace(.displayP3) ?? koreanFill
+        return NSColor(displayP3Red: (blue.redComponent + orange.redComponent) / 2,
+                       green: (blue.greenComponent + orange.greenComponent) / 2,
+                       blue: (blue.blueComponent + orange.blueComponent) / 2, alpha: 1)
+    }
+
     static func make(size: NSSize) -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: true)
@@ -574,7 +603,7 @@ private final class StripCell: NSView {
 /// views move, never the window, so what moves stays in step and keeps its shadow.
 @MainActor enum StripHUD {
     private enum Shown: Equatable {
-        case readings([String], [Mark?], numbered: Bool)
+        case readings([String], [Mark?], numbered: Bool, mode: String?)
         case candidates([String], page: Int)
     }
 
@@ -596,9 +625,16 @@ private final class StripCell: NSView {
     private static var above = false
     private static var thumb: NSView?
     private static var cells: [StripCell] = []
+    /// What comes after the readings and isn't one (a fixed mode's `modeTag`), a capsule of its own.
+    private static var trail: NSView?
+    /// Between the readings' capsule and the trail's.
+    private static let trailGap: CGFloat = 4
     private static var shown: Shown?
     private static var selected = 0
     private static var languages: [Language] = []
+    /// The thumb's color on each cell (`CaretPanel.fill(for:)` of its reading's language); empty
+    /// for candidates, the blue throughout.
+    private static var fills: [NSColor] = []
     private static var pageStart = 0
     private static var pick: ((Language) -> Void)?
     private static var choose: ((Int) -> Void)?
@@ -622,13 +658,16 @@ private final class StripCell: NSView {
 
     /// `word` is the word's line in screen coordinates; without one (`.zero`) nothing is shown,
     /// since readings away from the word say little. `pick` switches to a reading clicked.
-    static func show(_ readings: InputSession.Readings, word: NSRect, pick: @escaping (Language) -> Void) {
+    /// `mode`: a fixed mode's, shown after the readings (`modeTag`): ⌥ changes the word before the
+    /// caret, the mode is what comes after it.
+    static func show(_ readings: InputSession.Readings, mode: FixedLanguage? = nil, word: NSRect,
+                     pick: @escaping (Language) -> Void) {
         guard word != .zero else { return hide(force: true) }
         self.pick = pick
         choose = nil
         generation += 1
         let marks = readings.texts.indices.map { readings.mark($0) }
-        let next = Shown.readings(readings.texts, marks, numbered: readings.numbered)
+        let next = Shown.readings(readings.texts, marks, numbered: readings.numbered, mode: mode?.rawValue)
         if isUp, !settling, shown == next {
             select(readings.selected)
         } else {
@@ -641,13 +680,39 @@ private final class StripCell: NSView {
             }
             let width = ceil(cells.map(\.frame.width).max() ?? 0) + inset * 2
             build(cells, layout: .card(width: width, rows: cells.count, footer: nil),
-                  selected: readings.selected, word: word)
+                  selected: readings.selected, word: word, trail: mode.map(modeTag),
+                  fills: readings.languages.map(CaretPanel.fill(for:)))
         }
         shown = next
         languages = readings.languages
         let text = readings.texts[readings.selected]
         root?.setAccessibilityLabel(L("Readings, %@ selected", text))
         announce(L("%@, %ld of %ld", text, readings.selected + 1, readings.texts.count))
+    }
+
+    /// A fixed mode as `PauseHUD` shows it when it switches (한 on orange, A on blue), in a capsule
+    /// of its own after the readings': what the next letters type in, not one of the readings.
+    private static func modeTag(_ mode: FixedLanguage) -> NSView {
+        let tag = capsule(NSRect(origin: .zero, size: PauseHUD.size))
+        tag.layer?.backgroundColor = CaretPanel.fill(for: Mode(mode)).cgColor
+        if let image = PauseHUD.icon(for: Mode(mode)) {
+            let icon = NSImageView(frame: tag.bounds)
+            icon.image = image
+            icon.contentTintColor = .white
+            icon.imageScaling = .scaleNone
+            tag.addSubview(icon)
+        } else {
+            // Not built into an app bundle (development): the glyph as text.
+            let label = Paper.label(mode == .korean ? "한" : "A", size: 12, weight: .semibold)
+            label.textColor = .white
+            StripCell.place(label, x: (tag.frame.width - label.frame.width) / 2,
+                            baseline: (tag.frame.height + (label.font?.capHeight ?? 0)) / 2)
+            tag.addSubview(label)
+        }
+        tag.setAccessibilityElement(true)
+        tag.setAccessibilityRole(.staticText)
+        tag.setAccessibilityLabel(L(mode == .korean ? "Araso: Korean" : "Araso: English"))
+        return tag
     }
 
     /// `clause` is where the clause being converted starts; `choose` commits candidate `index` of
@@ -777,7 +842,8 @@ private final class StripCell: NSView {
         } else {
             guard word != .zero else { return }
             pageStart = 0
-            build([StripCell(learned.text)], layout: .row, selected: 0, word: word)
+            build([StripCell(learned.text)], layout: .row, selected: 0, word: word,
+                  fills: [CaretPanel.fill(for: learned.language)])
             index = 0
         }
         guard let panel, let strip, let track, let thumb else { return }
@@ -822,6 +888,7 @@ private final class StripCell: NSView {
             track.animator().frame = start
             track.animator().alphaValue = 0
             for other in cells where other !== cell { other.animator().alphaValue = 0 }
+            trail?.animator().alphaValue = 0
             thumb.layer?.shadowOpacity = shadowOpacity(for: thumb)
         })
 
@@ -926,7 +993,7 @@ private final class StripCell: NSView {
     /// forward) keeps the card where it is and brings the next page up into it (the one before,
     /// down); a new strip or card comes down 2 pt as it shows (up, when it is above the word).
     private static func build(_ cells: [StripCell], layout: Layout, selected: Int, word: NSRect, turn: CGFloat? = nil,
-                              unfolds: Bool = false) {
+                              unfolds: Bool = false, trail: NSView? = nil, fills: [NSColor] = []) {
         let wasUp = isUp
         let oldStrip = wasUp ? panel.map { NSPoint(x: $0.frame.minX + margin, y: $0.frame.minY + margin) } : nil
         hiding = false
@@ -936,6 +1003,7 @@ private final class StripCell: NSView {
 
         let size: NSSize
         let rowHeight = cells.first?.frame.height ?? height
+        var trackWidth: CGFloat?
         var radius = rowHeight / 2
         var clip: NSView?
         var footers: [NSView] = []
@@ -945,6 +1013,12 @@ private final class StripCell: NSView {
             for cell in cells {
                 cell.setFrameOrigin(NSPoint(x: x, y: 0))
                 x += cell.frame.width
+            }
+            let width = ceil(x)
+            trackWidth = width
+            if let trail {
+                trail.setFrameOrigin(NSPoint(x: width + trailGap, y: 0))
+                x = trail.frame.maxX
             }
             size = NSSize(width: ceil(x), height: height)
         case .card(let width, let rows, let text):
@@ -958,7 +1032,13 @@ private final class StripCell: NSView {
                 cell.frame = NSRect(x: 0, y: CGFloat(i) * rowHeight, width: inside.frame.width, height: rowHeight)
                 cell.alignLanguage()
             }
-            size = NSSize(width: width, height: inside.frame.maxY + (text == nil ? 0 : footerHeight) + inset)
+            trackWidth = width
+            var right = width
+            if let trail {
+                trail.setFrameOrigin(NSPoint(x: width + trailGap, y: 0))
+                right = trail.frame.maxX
+            }
+            size = NSSize(width: ceil(right), height: inside.frame.maxY + (text == nil ? 0 : footerHeight) + inset)
             // The corners round about the thumb's, the inset further out.
             radius = inset + rowHeight / 2
             clip = inside
@@ -987,15 +1067,16 @@ private final class StripCell: NSView {
         root.wantsLayer = true
         let strip = FlippedView(frame: NSRect(origin: NSPoint(x: margin, y: margin), size: size))
         strip.wantsLayer = true
-        let track = capsule(NSRect(origin: .zero, size: size), radius: radius)
+        let track = capsule(NSRect(x: 0, y: 0, width: trackWidth ?? size.width, height: size.height), radius: radius)
         let thumb = capsule(cells[selected].frame)
         root.effectiveAppearance.performAsCurrentDrawingAppearance {
             track.layer?.backgroundColor = Paper.background.cgColor
             track.layer?.borderColor = Paper.line.cgColor
             track.layer?.borderWidth = 1
-            thumb.layer?.backgroundColor = CaretPanel.indicatorFill.cgColor
+            thumb.layer?.backgroundColor = fill(selected, of: fills).cgColor
         }
         track.layer?.shadowOpacity = shadowOpacity(for: root)
+        trail?.layer?.shadowOpacity = shadowOpacity(for: root)
         thumb.layer?.shadowOpacity = 0
         strip.addSubview(track)
         // What holds the thumb and the cells: the strip itself, or a card's page in its clip.
@@ -1007,6 +1088,7 @@ private final class StripCell: NSView {
             strip.addSubview(clip)
         }
         page.addSubview(thumb)
+        trail.map(strip.addSubview)
         cells.forEach(page.addSubview)
         page.addSubview(ClickView(frame: page.bounds) { clicked(at: $0) })
         footers.forEach(strip.addSubview)
@@ -1019,6 +1101,8 @@ private final class StripCell: NSView {
         self.clip = clip
         self.thumb = thumb
         self.cells = cells
+        self.trail = trail
+        self.fills = fills
         self.selected = selected
         for (i, cell) in cells.enumerated() { cell.color(on: i == selected) }
 
@@ -1096,7 +1180,13 @@ private final class StripCell: NSView {
         guard cells.indices.contains(index), let thumb else { return }
         selected = index
         animate(0.12, ease, { thumb.animator().frame = cells[index].frame })
+        thumb.layer?.backgroundColor = fill(index, of: fills).cgColor
         for (i, cell) in cells.enumerated() { cell.color(on: i == index) }
+    }
+
+    /// The thumb's color on cell `index`.
+    private static func fill(_ index: Int, of fills: [NSColor]) -> NSColor {
+        fills.indices.contains(index) ? fills[index] : CaretPanel.indicatorFill
     }
 
     /// `point` is in the cells' view: on a reading or a candidate, or between the last one and the

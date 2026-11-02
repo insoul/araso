@@ -308,6 +308,31 @@ let splitting = SplittingEngine(base: sharedEngine, english: sharedEngine.englis
         try policies.save(to: url)
         #expect(AppPolicies.load(from: url).policy(for: "com.apple.Terminal") == AppPolicy(holdSpace: true))
     }
+
+    /// The terminals group sits between the default and a member's own entry, and isn't an app.
+    @Test func terminalsGroupSitsBetweenTheDefaultAndTheApp() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("araso-apps-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(#"{"*": {"mode": "auto"}, "@terminals": {"apps": ["com.cmuxterm.app", "com.stablyai.orca"], "conversionThreshold": 0.97, "holdSpace": true, "mode": "fixed"}, "com.stablyai.orca": {"holdSpace": false}}"#.utf8).write(to: url)
+        var policies = AppPolicies.load(from: url)
+        #expect(policies.apps == ["com.stablyai.orca"])
+        #expect(policies.terminalApps == ["com.cmuxterm.app", "com.stablyai.orca"])
+        #expect(policies.policy(for: "com.cmuxterm.app") == AppPolicy(conversionThreshold: 0.97, holdSpace: true, mode: .fixed))
+        #expect(policies.policy(for: "com.stablyai.orca") == AppPolicy(conversionThreshold: 0.97, mode: .fixed))
+        #expect(policies.policy(for: "com.apple.TextEdit") == AppPolicy(mode: .auto))
+        #expect(policies.policy(for: "@terminals") == AppPolicy(mode: .auto))
+        // Joining the group drops the app's own entry; leaving it, the app follows the default.
+        policies.addTerminal("com.mitchellh.ghostty")
+        policies.addTerminal("com.stablyai.orca")
+        #expect(policies.overrides["com.stablyai.orca"] == nil)
+        policies.removeTerminal("com.cmuxterm.app")
+        policies.setTerminals(AppPolicy.Override(conversionThreshold: 0.97))
+        try policies.save(to: url)
+        let back = AppPolicies.load(from: url)
+        #expect(back.terminalApps == ["com.mitchellh.ghostty", "com.stablyai.orca"])
+        #expect(back.policy(for: "com.mitchellh.ghostty") == AppPolicy(conversionThreshold: 0.97, mode: .auto))
+        #expect(back.policy(for: "com.cmuxterm.app") == AppPolicy(mode: .auto))
+    }
 }
 
 @MainActor @Suite struct SessionPolicyTests {

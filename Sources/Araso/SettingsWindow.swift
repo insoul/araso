@@ -7,7 +7,7 @@ import SwiftUI
 /// files in the support folder and tells the input method to read them again.
 enum SettingsTab: String, CaseIterable, Identifiable {
     // The settings first, then trying them out and the app itself.
-    case general, keys, apps, learning, typing, about
+    case general, keys, fixed, apps, learning, typing, about
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return L("Languages")
         case .keys: return L("Keys")
+        case .fixed: return L("Fixed Modes")
         case .typing: return L("Try Typing")
         case .apps: return L("Apps")
         case .learning: return L("Dictionary")
@@ -27,6 +28,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: return L("Which language each word is decided as.")
         case .keys: return L("The keys that change a word's language, and a few more.")
+        case .fixed: return L("Typing in one language without deciding, switched by a key.")
         case .apps: return L("What every app does, and the apps that differ.")
         case .learning: return L("Keys that always come out one way, also with a particle after them.")
         case .typing: return L("Type here to see how each word is decided.")
@@ -35,7 +37,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 
     /// Where the sidebar draws a line: after the settings.
-    static let settings: [SettingsTab] = [.general, .keys, .apps, .learning]
+    static let settings: [SettingsTab] = [.general, .keys, .fixed, .apps, .learning]
     static let more: [SettingsTab] = [.typing, .about]
 }
 
@@ -177,8 +179,20 @@ final class SettingsModel: ObservableObject {
     }
     @Published private(set) var defaultPolicy = AppPolicy.standard
     @Published private(set) var apps: [AppRow] = []
+    /// The terminals group: what it sets, its apps, and what they use (`AppPolicies.terminalsKey`).
+    @Published private(set) var terminals = AppPolicy.Override()
+    @Published private(set) var terminalApps: [AppRow] = []
+    @Published private(set) var terminalsPolicy = AppPolicy.standard
     /// Japanese on under Languages or in an app of its own: its options apply then.
-    var japaneseUsed: Bool { settings.japanese || apps.contains { $0.entry.japanese == true } }
+    var japaneseUsed: Bool {
+        settings.japanese || apps.contains { $0.entry.japanese == true }
+            || (terminals.japanese == true && !terminalApps.isEmpty)
+    }
+
+    /// What an app's own entry starts from: the terminals group's for its apps, else the default.
+    func base(for app: String) -> AppPolicy {
+        terminalApps.contains { $0.id == app } ? terminalsPolicy : defaultPolicy
+    }
     /// dictionary.json: the user's words first, then learned ones, each by keys.
     @Published private(set) var entries: [UserDictionary.Entry] = []
 
@@ -201,6 +215,11 @@ final class SettingsModel: ObservableObject {
         apps = policies.apps
             .map { AppRow(id: $0, name: AppName.of($0), entry: policies.overrides[$0] ?? AppPolicy.Override()) }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
+        terminals = policies.overrides[AppPolicies.terminalsKey] ?? AppPolicy.Override()
+        terminalApps = policies.terminalApps
+            .map { AppRow(id: $0, name: AppName.of($0), entry: AppPolicy.Override()) }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+        terminalsPolicy = policies.terminalsPolicy
     }
 
     private func changed(kanjiReset: Bool = false) {
@@ -257,13 +276,43 @@ final class SettingsModel: ObservableObject {
         changed()
     }
 
-    func addApp() {
+    func setTerminals(_ change: (inout AppPolicy.Override) -> Void) {
+        var policies = AppPolicies.load()
+        var entry = policies.overrides[AppPolicies.terminalsKey] ?? AppPolicy.Override()
+        change(&entry)
+        policies.setTerminals(entry)
+        try? policies.save()
+        changed()
+    }
+
+    /// Puts an app in the terminals group; an entry of its own goes, so it follows the group.
+    func addTerminal() {
+        guard let id = chooseApp() else { return }
+        var policies = AppPolicies.load()
+        policies.addTerminal(id)
+        try? policies.save()
+        changed()
+    }
+
+    func removeTerminal(_ id: String) {
+        var policies = AppPolicies.load()
+        policies.removeTerminal(id)
+        try? policies.save()
+        changed()
+    }
+
+    /// An app picked in /Applications, by its bundle identifier.
+    private func chooseApp() -> String? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = L("Add")
-        guard panel.runModal() == .OK, let url = panel.url,
-              let id = Bundle(url: url)?.bundleIdentifier else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return Bundle(url: url)?.bundleIdentifier
+    }
+
+    func addApp() {
+        guard let id = chooseApp() else { return }
         var policies = AppPolicies.load()
         guard policies.overrides[id] == nil else { return }
         // Starts out following the default; the row's menus change it from there.
@@ -487,6 +536,7 @@ struct SettingsView: View {
                 switch model.tab {
                 case .general: GeneralPane(model: model)
                 case .keys: KeysPane(model: model)
+                case .fixed: FixedModesPane(model: model)
                 case .typing: TypingPane(model: model)
                 case .apps: AppsPane(model: model)
                 case .learning: DictionaryPane(model: model)
@@ -729,9 +779,15 @@ private struct KeysPane: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .center, spacing: 16) {
                         RowLabel(title: L("Pause"),
-                                 detail: L("Keys go through as typed in that text field, for hjkl in terminal programs. Press it again to resume."))
+                                 detail: model.settings.fixedModes
+                                    ? L("Keys go through as typed in that text field, for hjkl in terminal programs. Press it again to resume. In a fixed mode it switches Korean/English, unless the Korean/English key is set.")
+                                    : L("Keys go through as typed in that text field, for hjkl in terminal programs. Press it again to resume."))
                         Spacer(minLength: 8)
+                        // The fixed modes' keys only while they are on.
                         PauseKeyPicker(selection: model.settings.pauseKey, switchKeys: model.defaultPolicy.switchKeys,
+                                       alsoTaken: !model.settings.fixedModes ? []
+                                           : [(model.settings.fixedModeKey, L("%@ — the fixed mode key"))]
+                                           + (model.settings.languageKey.map { [($0, L("%@ — the Korean/English key"))] } ?? []),
                                        problem: $pauseProblem) {
                             model.set(\.pauseKey, $0)
                         }
@@ -748,12 +804,91 @@ private struct KeysPane: View {
     }
 }
 
+/// The fixed modes: on or off, their keys and the menu bar item. Off, Araso decides every word
+/// and none of it applies (`Settings.fixedModes`).
+private struct FixedModesPane: View {
+    @ObservedObject var model: SettingsModel
+    @State private var fixedModeProblem: String?
+    @State private var languageProblem: String?
+
+    private func binding(_ key: WritableKeyPath<ArasoCore.Settings, Bool>) -> Binding<Bool> {
+        Binding(get: { model.settings[keyPath: key] }, set: { model.set(key, $0) })
+    }
+
+    var body: some View {
+        Pane(tab: .fixed) {
+            SeamCard(title: L("Fixed modes")) {
+                SeamToggleRow(title: L("Use fixed modes"),
+                              detail: L("Korean or English only, without deciding each word, for where deciding gets in the way. Off, the keys below go to the app and the menu bar item is hidden."),
+                              isOn: binding(\.fixedModes))
+            }
+            SeamCard(title: L("Keys and display")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 16) {
+                        RowLabel(title: L("Fixed mode key"),
+                                 detail: L("Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). ⌘⇧Space unless changed; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too."))
+                        Spacer(minLength: 8)
+                        PauseKeyPicker(selection: model.settings.fixedModeKey, switchKeys: model.defaultPolicy.switchKeys,
+                                       alsoTaken: [(model.settings.pauseKey, L("%@ — the pause key")),
+                                                   (model.settings.fixedLanguageKey, L("%@ — the Korean/English key"))],
+                                       problem: $fixedModeProblem) {
+                            model.set(\.fixedModeKey, $0)
+                        }
+                    }
+                    if let fixedModeProblem {
+                        Label(fixedModeProblem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12)).foregroundStyle(Seam.warning)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .animation(.snappy(duration: 0.2), value: fixedModeProblem)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 16) {
+                        RowLabel(title: L("Korean/English key"),
+                                 detail: L("In a fixed mode: switches Korean and English; the word before the caret stays as it is (right ⌥ turns it). Unless changed, the pause key does it there."))
+                        Spacer(minLength: 8)
+                        PauseKeyPicker(selection: model.settings.fixedLanguageKey, switchKeys: model.defaultPolicy.switchKeys,
+                                       alsoTaken: [(model.settings.fixedModeKey, L("%@ — the fixed mode key"))]
+                                           + (model.settings.languageKey == nil ? [] : [(model.settings.pauseKey, L("%@ — the pause key"))]),
+                                       following: (L("Same as the pause key"), model.settings.languageKey == nil,
+                                                   { model.set(\.languageKey, nil) }),
+                                       problem: $languageProblem) {
+                            model.set(\.languageKey, Optional($0))
+                        }
+                    }
+                    if let languageProblem {
+                        Label(languageProblem, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12)).foregroundStyle(Seam.warning)
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .animation(.snappy(duration: 0.2), value: languageProblem)
+                SeamToggleRow(title: L("Show the mode in the menu bar"),
+                              detail: L("Araso's own menu bar item: A/한 for deciding, 한 or A for a fixed mode. The input source's icon can't change."),
+                              isOn: binding(\.menuBarIndicator))
+                SeamRow(title: L("Mode in each app"),
+                        detail: L("An app can switch to the automatic or the fixed mode when it comes to the front.")) {
+                    Button(L("Set in Apps…")) { model.tab = .apps }
+                }
+            }
+            .disabled(!model.settings.fixedModes)
+            .opacity(model.settings.fixedModes ? 1 : 0.5)
+        }
+    }
+}
+
 /// The pause key: a right modifier tapped alone, a shortcut typed while recording, or none.
 /// The recorder that replaces the pop-up keeps one width, so typing into it moves nothing.
 private struct PauseKeyPicker: View {
     let selection: PauseKey
     /// The default's switch keys, which can't pause too.
     let switchKeys: Set<SwitchKey>
+    /// The other pickers' keys (the pause key, the fixed mode key…), which can't be this one too,
+    /// with the reason shown in its title ("%@ — the pause key").
+    var alsoTaken: [(key: PauseKey, reason: String)] = []
+    /// A first choice that follows another setting ("Same as the pause key"): its title, whether
+    /// it is the one in force, and choosing it.
+    var following: (title: String, isOn: Bool, choose: () -> Void)? = nil
     @Binding var problem: String?
     let set: (PauseKey) -> Void
     @State private var monitor: Any?
@@ -766,13 +901,20 @@ private struct PauseKeyPicker: View {
                 Recorder(problem: problem != nil) { stopRecording() }
             } else {
                 Menu {
+                    if let following {
+                        Toggle(following.title, isOn: Binding(get: { following.isOn },
+                                                              set: { if $0 { problem = nil; following.choose() } }))
+                        Divider()
+                    }
                     choice(L("Off"), .off)
                     Divider()
                     ForEach(PauseKey.Tap.allCases, id: \.self) { tap in
-                        let taken = tap.switchKey.map(switchKeys.contains) ?? false
+                        let switches = tap.switchKey.map(switchKeys.contains) ?? false
+                        let other = alsoTaken.first { $0.key == .tap(tap) }
                         // A disabled item can't show a tooltip: the reason goes in its title.
-                        choice(taken ? L("%@ — switches languages", PauseKey.tap(tap).title) : PauseKey.tap(tap).title, .tap(tap))
-                            .disabled(taken)
+                        choice(switches ? L("%@ — switches languages", PauseKey.tap(tap).title)
+                               : other.map { String(format: $0.reason, PauseKey.tap(tap).title) } ?? PauseKey.tap(tap).title, .tap(tap))
+                            .disabled(switches || other != nil)
                     }
                     Divider()
                     if case .shortcut = selection {
@@ -780,7 +922,7 @@ private struct PauseKeyPicker: View {
                     }
                     Button(L("Record Shortcut…")) { record() }
                 } label: {
-                    Text(selection.title)
+                    Text(following?.isOn == true ? following!.title : selection.title)
                 }
                 .fixedSize()
             }
@@ -789,7 +931,7 @@ private struct PauseKeyPicker: View {
     }
 
     /// Where a shortcut is being typed: a field with the focus ring, as macOS's own recorders.
-    private struct Recorder: View {
+    fileprivate struct Recorder: View {
         let problem: Bool
         let cancel: () -> Void
 
@@ -816,7 +958,8 @@ private struct PauseKeyPicker: View {
     }
 
     private func choice(_ title: String, _ key: PauseKey) -> some View {
-        Toggle(title, isOn: Binding(get: { selection == key }, set: { if $0 { problem = nil; set(key) } }))
+        Toggle(title, isOn: Binding(get: { following?.isOn != true && selection == key },
+                                    set: { if $0 { problem = nil; set(key) } }))
     }
 
     /// The next key typed in this window becomes the shortcut; Esc alone cancels.
@@ -834,9 +977,13 @@ private struct PauseKeyPicker: View {
             case .arasos?: problem = L("%@ types hiragana or katakana.", shortcut.display)
             case .switchKey?: problem = L("%@ switches a word's language. Turn that off first.", shortcut.display)
             case nil:
-                problem = nil
-                set(.shortcut(shortcut))
-                stopRecording()
+                if let other = alsoTaken.first(where: { $0.key == .shortcut(shortcut) }) {
+                    problem = String(format: other.reason, shortcut.display)
+                } else {
+                    problem = nil
+                    set(.shortcut(shortcut))
+                    stopRecording()
+                }
             }
             return nil
         }
@@ -849,7 +996,7 @@ private struct PauseKeyPicker: View {
     }
 
     /// The key as printed on it: "P", "F5", "Space", "←".
-    private static func keyName(_ event: NSEvent) -> String {
+    fileprivate static func keyName(_ event: NSEvent) -> String {
         if let index = PauseKey.Shortcut.functionKeys.firstIndex(of: event.keyCode) { return "F\(index + 1)" }
         let named: [UInt16: String] = [49: "Space", 36: "↩", 76: "⌤", 48: "⇥", 51: "⌫", 117: "⌦", 53: "⎋",
                                        123: "←", 124: "→", 125: "↓", 126: "↑",
@@ -949,20 +1096,38 @@ private struct AppsPane: View {
                     .disabled(!model.defaultPolicy.enabled)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
+                if model.settings.fixedModes {
+                    ChoiceRow(title: L("Mode"), explanation: modeExplanation(model.defaultPolicy.mode)) {
+                        Picker(L("Mode"), selection: Binding(
+                            get: { model.defaultPolicy.mode },
+                            set: { value in model.setDefault { $0.mode = value } })) {
+                            Text(modeName(nil)).tag(AppMode?.none)
+                            Text(modeName(.auto)).tag(AppMode?.some(.auto))
+                            Text(modeName(.fixed)).tag(AppMode?.some(.fixed))
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
             }
-            SeamCard(title: L("Apps that differ")) {
-                if model.apps.isEmpty {
-                    Text(L("None. Add an app that should work differently."))
-                        .font(.system(size: 13)).foregroundStyle(Seam.ink3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 14)
+            SeamCard(title: L("Terminals — apps that share these settings")) {
+                PolicyFields(entry: model.terminals, base: model.defaultPolicy, model: model) { change in
+                    model.setTerminals(change)
                 }
-                ForEach(model.apps) { row in
-                    AppRowView(row: row, defaultPolicy: model.defaultPolicy, model: model,
-                               isOpen: Binding(get: { open.contains(row.id) },
-                                               set: { if $0 { open.insert(row.id) } else { open.remove(row.id) } }))
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                ForEach(model.terminalApps) { row in
+                    HStack(spacing: 10) {
+                        AppIcon(id: row.id)
+                        Text(row.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Seam.ink)
+                            .lineLimit(1).truncationMode(.middle).help(row.id)
+                        Spacer()
+                        Button { model.removeTerminal(row.id) } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless).foregroundStyle(Seam.ink3)
+                            .help(L("Remove: the app follows the default again"))
+                            .accessibilityLabel(L("Remove %@", row.name))
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 8)
                 }
-                Button { model.addApp() } label: {
+                Button { model.addTerminal() } label: {
                     Label(L("Add App…"), systemImage: "plus")
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(Seam.blue)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -970,6 +1135,32 @@ private struct AppsPane: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SeamCard(title: L("Apps that differ")) {
+                    if model.apps.isEmpty {
+                        Text(L("None. Add an app that should work differently."))
+                            .font(.system(size: 13)).foregroundStyle(Seam.ink3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 14)
+                    }
+                    ForEach(model.apps) { row in
+                        AppRowView(row: row, base: model.base(for: row.id), model: model,
+                                   isOpen: Binding(get: { open.contains(row.id) },
+                                                   set: { if $0 { open.insert(row.id) } else { open.remove(row.id) } }))
+                    }
+                    Button { model.addApp() } label: {
+                        Label(L("Add App…"), systemImage: "plus")
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Seam.blue)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 11)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text(L("Grey values follow the default (a terminal's, the Terminals group); anything else applies to this app only."))
+                    .font(.system(size: 12)).foregroundStyle(Seam.ink3)
+                    .padding(.leading, 4)
             }
         }
         .onAppear { known = Set(model.apps.map(\.id)) }
@@ -984,7 +1175,8 @@ private struct AppsPane: View {
 /// row of its own, those that follow the default drawn lighter.
 private struct AppRowView: View {
     let row: SettingsModel.AppRow
-    let defaultPolicy: AppPolicy
+    /// What the app follows where it names nothing: the default, or the terminals group.
+    let base: AppPolicy
     @ObservedObject var model: SettingsModel
     @Binding var isOpen: Bool
 
@@ -995,28 +1187,24 @@ private struct AppRowView: View {
         if let value = row.entry.conversionThreshold { own.append((L("Conversion"), Strictness.name(value))) }
         if let value = row.entry.japanese { own.append((L("Japanese"), value ? L("On") : L("Off"))) }
         // What applies, not only what the entry names: 0.1.8's escapeToApp changes the default's keys.
-        let keys = row.entry.applied(to: defaultPolicy).switchKeys
-        if row.entry.switchKeys != nil || keys != defaultPolicy.switchKeys {
+        let keys = row.entry.applied(to: base).switchKeys
+        if row.entry.switchKeys != nil || keys != base.switchKeys {
             own.append((L("Switch keys"), keys.isEmpty ? L("None — can't switch") : SwitchKey.names(keys)))
         }
         if let value = row.entry.holdSpace { own.append((L("After Space / punctuation"), holdSpaceName(value))) }
+        if model.settings.fixedModes, let value = row.entry.mode { own.append((L("Mode"), modeName(value))) }
         // Set in apps.json only: this pane has no menu for it.
         if let value = row.entry.fullWidth { own.append((L("Full-width characters"), value ? L("On") : L("Off"))) }
         return own
     }
 
     var body: some View {
-        let converts = row.entry.enabled ?? defaultPolicy.enabled
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(.snappy(duration: 0.2)) { isOpen.toggle() }
             } label: {
                 HStack(spacing: 10) {
-                    if let icon = AppName.icon(row.id) {
-                        Image(nsImage: icon).resizable().frame(width: 24, height: 24)
-                    } else {
-                        Image(systemName: "app.dashed").frame(width: 24, height: 24)
-                    }
+                    AppIcon(id: row.id)
                     Text(row.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Seam.ink)
                         .lineLimit(1).truncationMode(.middle).help(row.id)
                         .frame(width: 120, alignment: .leading)
@@ -1046,50 +1234,9 @@ private struct AppRowView: View {
             .accessibilityAddTraits(isOpen ? .isSelected : [])
             if isOpen {
                 VStack(alignment: .leading, spacing: 6) {
-                    Field(title: L("Convert words"), inherited: row.entry.enabled == nil) {
-                        FieldMenu(own: row.entry.enabled.map { $0 ? L("On") : L("Off") },
-                                  inherited: defaultPolicy.enabled ? L("On") : L("Off"),
-                                  choices: [(L("On"), true), (L("Off"), false)]) { value in
-                            model.setEntry(for: row.id) { $0.enabled = value }
-                        }
+                    PolicyFields(entry: row.entry, base: base, model: model) { change in
+                        model.setEntry(for: row.id, change)
                     }
-                    Group {
-                        Field(title: L("Conversion"), inherited: row.entry.conversionThreshold == nil) {
-                            FieldMenu(own: row.entry.conversionThreshold.map(Strictness.name),
-                                      inherited: Strictness.name(defaultPolicy.conversionThreshold),
-                                      choices: [(L("Normal"), AppPolicy.standard.conversionThreshold), (L("Strict"), AppPolicy.strictThreshold)]) { value in
-                                model.setEntry(for: row.id) { $0.conversionThreshold = value }
-                            }
-                        }
-                        // The default is the Languages tab's Japanese: an app can have it on or off whatever that says.
-                        Field(title: L("Japanese"), inherited: row.entry.japanese == nil) {
-                            FieldMenu(own: row.entry.japanese.map { $0 ? L("On") : L("Off") },
-                                      inherited: model.settings.japanese ? L("On") : L("Off"),
-                                      choices: [(L("On"), true), (L("Off"), false)]) { value in
-                                model.setEntry(for: row.id) { $0.japanese = value }
-                            }
-                        }
-                        .help(L("Off: words here are Korean or English only, as with Japanese off. On: Japanese here even when it is off under Languages."))
-                        Field(title: L("Switch keys"), inherited: row.entry.switchKeys == nil && row.entry.applied(to: defaultPolicy).switchKeys == defaultPolicy.switchKeys) {
-                            SwitchKeysMenu(own: row.entry.switchKeys, taken: model.settings.pauseKey.switchKey,
-                                           effective: row.entry.applied(to: defaultPolicy).switchKeys,
-                                           inherited: defaultPolicy.switchKeys) { value in
-                                model.setEntry(for: row.id) { entry in
-                                    if let value { entry.switchKeys = value } else { entry.followDefaultKeys() }
-                                }
-                            }
-                        }
-                        // Per app only, for terminals: in "*" it would turn off text replacements everywhere.
-                        Field(title: L("After Space / punctuation"), inherited: row.entry.holdSpace == nil) {
-                            FieldMenu(own: row.entry.holdSpace.map(holdSpaceName),
-                                      inherited: holdSpaceName(defaultPolicy.holdSpace),
-                                      choices: [(holdSpaceName(false), false), (holdSpaceName(true), true)]) { value in
-                                model.setEntry(for: row.id) { $0.holdSpace = value }
-                            }
-                        }
-                        .help(L("Hold: Space or punctuation goes inside the underline, so the word can still be changed until the next word starts. For terminals."))
-                    }
-                    .disabled(!converts)
                     HStack {
                         Spacer()
                         Button(L("Follow the Default")) { model.remove([row.id]) }
@@ -1102,6 +1249,87 @@ private struct AppRowView: View {
                 }
                 .padding(.leading, 50).padding(.trailing, 16).padding(.bottom, 12)
                 .transition(.opacity)
+            }
+        }
+    }
+}
+
+private struct AppIcon: View {
+    let id: String
+
+    var body: some View {
+        if let icon = AppName.icon(id) {
+            Image(nsImage: icon).resizable().frame(width: 24, height: 24)
+        } else {
+            Image(systemName: "app.dashed").frame(width: 24, height: 24)
+        }
+    }
+}
+
+/// An entry's settings (an app's or the terminals group's), each as a small labeled menu that
+/// follows `base` until it names its own value.
+private struct PolicyFields: View {
+    let entry: AppPolicy.Override
+    let base: AppPolicy
+    @ObservedObject var model: SettingsModel
+    let set: ((inout AppPolicy.Override) -> Void) -> Void
+
+    var body: some View {
+        let converts = entry.enabled ?? base.enabled
+        VStack(alignment: .leading, spacing: 6) {
+            Field(title: L("Convert words"), inherited: entry.enabled == nil) {
+                FieldMenu(own: entry.enabled.map { $0 ? L("On") : L("Off") },
+                          inherited: base.enabled ? L("On") : L("Off"),
+                          choices: [(L("On"), true), (L("Off"), false)]) { value in
+                    set { $0.enabled = value }
+                }
+            }
+            Group {
+                Field(title: L("Conversion"), inherited: entry.conversionThreshold == nil) {
+                    FieldMenu(own: entry.conversionThreshold.map(Strictness.name),
+                              inherited: Strictness.name(base.conversionThreshold),
+                              choices: [(L("Normal"), AppPolicy.standard.conversionThreshold), (L("Strict"), AppPolicy.strictThreshold)]) { value in
+                        set { $0.conversionThreshold = value }
+                    }
+                }
+                // The default is the Languages tab's Japanese: an app can have it on or off whatever that says.
+                Field(title: L("Japanese"), inherited: entry.japanese == nil) {
+                    FieldMenu(own: entry.japanese.map { $0 ? L("On") : L("Off") },
+                              inherited: base.japanese(default: model.settings.japanese) ? L("On") : L("Off"),
+                              choices: [(L("On"), true), (L("Off"), false)]) { value in
+                        set { $0.japanese = value }
+                    }
+                }
+                .help(L("Off: words here are Korean or English only, as with Japanese off. On: Japanese here even when it is off under Languages."))
+                Field(title: L("Switch keys"), inherited: entry.switchKeys == nil && entry.applied(to: base).switchKeys == base.switchKeys) {
+                    SwitchKeysMenu(own: entry.switchKeys, taken: model.settings.pauseKey.switchKey,
+                                   effective: entry.applied(to: base).switchKeys,
+                                   inherited: base.switchKeys) { value in
+                        set { entry in
+                            if let value { entry.switchKeys = value } else { entry.followDefaultKeys() }
+                        }
+                    }
+                }
+                // Per app only, for terminals: in "*" it would turn off text replacements everywhere.
+                Field(title: L("After Space / punctuation"), inherited: entry.holdSpace == nil) {
+                    FieldMenu(own: entry.holdSpace.map(holdSpaceName),
+                              inherited: holdSpaceName(base.holdSpace),
+                              choices: [(holdSpaceName(false), false), (holdSpaceName(true), true)]) { value in
+                        set { $0.holdSpace = value }
+                    }
+                }
+                .help(L("Hold: Space or punctuation goes inside the underline, so the word can still be changed until the next word starts. For terminals."))
+            }
+            .disabled(!converts)
+            // The fixed modes type without converting, so this doesn't wait for Convert words.
+            if model.settings.fixedModes {
+                Field(title: L("Mode"), inherited: entry.mode == nil) {
+                    FieldMenu(own: entry.mode.map { modeName($0) }, inherited: modeName(base.mode),
+                              choices: [(modeName(.auto), AppMode.auto), (modeName(.fixed), AppMode.fixed)]) { value in
+                        set { $0.mode = value }
+                    }
+                }
+                .help(L("The mode Araso goes to when this app comes to the front: automatic, or the fixed mode used last."))
             }
         }
     }
@@ -1119,6 +1347,23 @@ private struct AppRowView: View {
                 menu.opacity(inherited ? 0.6 : 1)
             }
         }
+    }
+}
+
+/// An app's mode (`AppPolicy.mode`) as the Apps pane shows it; nil keeps the mode in force.
+private func modeName(_ mode: AppMode?) -> String {
+    switch mode {
+    case nil: return L("Keep")
+    case .auto: return L("Automatic")
+    case .fixed: return L("Fixed")
+    }
+}
+
+private func modeExplanation(_ mode: AppMode?) -> String {
+    switch mode {
+    case nil: return L("An app coming to the front keeps the mode in force, unless its own setting names one.")
+    case .auto: return L("An app coming to the front switches to the automatic mode, unless its own setting names another.")
+    case .fixed: return L("An app coming to the front switches to the fixed mode used last, unless its own setting names another.")
     }
 }
 

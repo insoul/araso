@@ -65,6 +65,10 @@ final class FakeTextField: TextClient {
     func caretCaughtUp() { laggingCaret = nil }
     /// The renderer has told the browser where the caret is (`guessesMarkedRange`), as between keys.
     func rendererCaughtUp() { browserCaret = nil }
+    /// A selection the app reports instead of the caret (nil: the caret at `cursor`).
+    var selection: NSRange?
+    /// Writes come outside a key press (`TextClient.outsideKeyEvent`).
+    var outsideKeyEvent = false
 
     func setMarkedText(_ s: String, selectedClause: NSRange, replacing range: NSRange?) {
         if let range { setMarkedText(s, replacing: range) } else { setMarkedText(s) }
@@ -113,7 +117,7 @@ final class FakeTextField: TextClient {
         cursor = target.location + (s as NSString).length
     }
 
-    func selectedRange() -> NSRange { NSRange(location: caretStaysAtStart ? 0 : laggingCaret ?? cursor, length: 0) }
+    func selectedRange() -> NSRange { selection ?? NSRange(location: caretStaysAtStart ? 0 : laggingCaret ?? cursor, length: 0) }
     func markedRange() -> NSRange { guessesMarkedRange ? guessedMarked : marked }
     func text(in range: NSRange) -> String? {
         guard readable, NSMaxRange(range) <= (text as NSString).length else { return nil }

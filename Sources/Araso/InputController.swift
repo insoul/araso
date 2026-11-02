@@ -13,6 +13,10 @@ final class InputController: IMKInputController {
     /// When the pause key (a right modifier, `Settings.pauseKey`) went down, while no other key
     /// has been pressed with it: a tap pauses.
     private var pauseTapDown: Date?
+    /// When the fixed mode key, a modifier tap, went down on its own.
+    private var fixedTapDown: Date?
+    /// When the Korean/English key of the fixed modes (`Settings.languageKey`), a modifier tap, went down on its own.
+    private var languageTapDown: Date?
     /// Which switch key (right ⌥ or right ⇧, in `AppPolicy.switchKeys`) went down and when,
     /// while no other key has been pressed with it: a tap switches the word's language.
     private var switchTapDown: (key: UInt16, at: Date)? {
@@ -31,6 +35,69 @@ final class InputController: IMKInputController {
     private var wordEndReported = false
     /// How many UTF-16 units of that word are on its first line, when it wraps.
     private var wordFirstLine: Int?
+
+    /// This client's fixed-mode session and keys while `Runtime.mode` is a fixed mode: made for
+    /// the mode in force, and made again when the mode or a setting changed (the one before
+    /// commits what it was composing).
+    private var fixed: (coordinator: FixedModeCoordinator, mode: Mode, generation: Int)?
+    /// Whether this text field held what a fixed session typed (`FixedSession.held`), for the
+    /// next mode's session; before anything showed it here, what its app showed last time.
+    private var fixedHeld: Bool?
+    /// Per app, whether it held what a fixed session typed, kept across launches: a terminal is
+    /// known as one before a word long enough to show it (Orca's gives one letter back).
+    private static let heldByApp = "fixedHeldByApp"
+    /// Where a fixed mode's readings list went when it opened, asked before the ⌥ wrote anything,
+    /// kept while it is open and for the learned mark after it: asked right after a write, Orca
+    /// answered its window's top left now and then (the caret not yet where the text went in).
+    private var fixedStripPlace: NSRect?
+
+    /// The mode every controller follows (`Runtime.mode`); its fixed language, if it is a fixed mode.
+    @MainActor private var fixedLanguage: FixedLanguage? { Runtime.shared.mode.fixedLanguage }
+
+    /// The coordinator for the fixed mode in force, after settling what the mode before was doing.
+    @MainActor private func coordinator(_ language: FixedLanguage, client: IMKTextInput) -> FixedModeCoordinator {
+        let runtime = Runtime.shared
+        if let fixed, fixed.mode == runtime.mode, fixed.generation == runtime.generation { return fixed.coordinator }
+        settleOnModeChange(client: client)
+        let made = runtime.makeCoordinator(language, app: client.bundleIdentifier())
+        made.session.heldBefore = made.session.isTerminal ? false : fixedHeld
+            ?? client.bundleIdentifier().flatMap { (UserDefaults.standard.dictionary(forKey: Self.heldByApp) as? [String: Bool])?[$0] }
+        fixed = (made, runtime.mode, runtime.generation)
+        return made
+    }
+
+    /// What a fixed session showed of its app holding the text, for this text field and the app.
+    @MainActor private func noteHeld(_ session: FixedSession, app: String?) {
+        guard let held = session.held ?? session.heldBefore else { return }
+        fixedHeld = held
+        guard let app else { return }
+        var known = UserDefaults.standard.dictionary(forKey: Self.heldByApp) as? [String: Bool] ?? [:]
+        guard known[app] != held else { return }
+        known[app] = held
+        UserDefaults.standard.set(known, forKey: Self.heldByApp)
+    }
+
+    /// The mode changed under this text field: whatever the old mode was composing goes in, its
+    /// readings list closes, and the automatic session forgets its context (the run, the previous
+    /// word's language, the flip window), as it does for a new text field.
+    @MainActor private func settleOnModeChange(client: IMKTextInput) {
+        if let fixed {
+            fixed.coordinator.otherKey()
+            fixed.coordinator.session.commit(client: textClient(client))
+            fixedHeld = fixed.coordinator.session.held ?? fixed.coordinator.session.heldBefore
+            self.fixed = nil
+        }
+        if let current, current.generation == Runtime.shared.generation {
+            current.session.commitForNewContext(client: textClient(client))
+        }
+        StripHUD.hide(force: true)
+    }
+
+    /// This text field is paused (the pause key), for the menu bar item. Doesn't build a session.
+    @MainActor var isPaused: Bool {
+        guard let current, current.generation == Runtime.shared.generation else { return false }
+        return current.session.paused
+    }
 
     /// This client's session, rebuilt (after committing what was being typed) when a setting changed.
     @MainActor private var session: InputSession {
@@ -76,9 +143,23 @@ final class InputController: IMKInputController {
             session.activate(app: app)
             session.replacements = Runtime.shared.textReplacements
             if let last = Runtime.shared.lastVim { vimChanged(to: last.signal, from: last.app) }
+            Runtime.shared.showIndicator() // this text field isn't paused
             let policy = session.policy
+            if let client { enterApp(app, mode: policy.mode, client: client) }
             log.info("activate \(app ?? "?", privacy: .public) enabled=\(policy.enabled) threshold=\(policy.conversionThreshold) switchKeys=\(SwitchKey.allCases.filter(policy.switchKeys.contains).map(\.rawValue).joined(separator: ","), privacy: .public) holdSpace=\(policy.holdSpace) replacements=\(self.session.replacements.count)")
         }
+    }
+
+    /// A text field of another app than the last one came to the front: Araso goes to the mode
+    /// the app names (`AppPolicy.mode`), with the fixed modes on. Within one app the mode stays as
+    /// the user left it.
+    @MainActor private func enterApp(_ app: String?, mode: AppMode?, client: IMKTextInput) {
+        let runtime = Runtime.shared
+        guard app != runtime.frontApp else { return }
+        runtime.frontApp = app
+        guard runtime.settings.fixedModes, let mode else { return }
+        let target = mode == .auto ? Mode.auto : runtime.fixedMode
+        if target != runtime.mode { switchMode(to: target, client: client) }
     }
 
     /// Vim changed mode (`Araso --vim`). Taken only when vim runs in this controller's app,
@@ -93,7 +174,8 @@ final class InputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         MainActor.assumeIsolated {
-            session.commit(client: textInput(sender).map(textClient))
+            commitFixed(textInput(sender))
+            session.commit(client: textInput(sender).map { textClient($0) })
             StripHUD.hide(force: true)
             Runtime.shared.converter?.save()
         }
@@ -102,9 +184,18 @@ final class InputController: IMKInputController {
 
     override func commitComposition(_ sender: Any!) {
         MainActor.assumeIsolated {
-            session.commitForNewContext(client: textInput(sender).map(textClient))
+            commitFixed(textInput(sender))
+            session.commitForNewContext(client: textInput(sender).map { textClient($0) })
             StripHUD.hide(force: true)
         }
+    }
+
+    /// A fixed mode's syllable goes in and its readings list closes (a focus change, the app asking).
+    @MainActor private func commitFixed(_ client: IMKTextInput?) {
+        guard let fixed else { return }
+        fixed.coordinator.otherKey()
+        if let client { fixed.coordinator.session.commit(client: textClient(client)) }
+        fixed.coordinator.session.forgetRun()
     }
 
     /// The client to insert into: the sender, or this controller's own client when IMK passes
@@ -116,7 +207,10 @@ final class InputController: IMKInputController {
     /// The session's view of a client; this controller gives it the system's clause underlines.
     /// The field as the session writes to it: through `cased`, so a word typed with Caps Lock
     /// goes in in capitals wherever the session is handed the field.
-    @MainActor private func textClient(_ input: IMKTextInput) -> TextClient { session.cased(IMKClient(input, marks: self)) }
+    /// `outsideKeyEvent`: for a modifier tap, a menu or a click (`TextClient.outsideKeyEvent`).
+    @MainActor private func textClient(_ input: IMKTextInput, outsideKeyEvent: Bool = false) -> TextClient {
+        session.cased(IMKClient(input, marks: self, outsideKeyEvent: outsideKeyEvent))
+    }
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask.keyDown.rawValue | NSEvent.EventTypeMask.flagsChanged.rawValue)
@@ -137,12 +231,18 @@ final class InputController: IMKInputController {
                 // and deletes on ⌘⌫ itself).
                 if event.keyCode == KeyCode.leftCommand || event.keyCode == KeyCode.rightCommand,
                    event.modifierFlags.contains(.command) {
-                    if session.commandPressed(client: textClient(input), heldWordOnly: false) {
-                        syncStrip(input) // a conversion's candidates went in with it: the strip goes too
+                    if fixedLanguage == nil {
+                        if session.commandPressed(client: textClient(input), heldWordOnly: false) {
+                            syncStrip(input) // a conversion's candidates went in with it: the strip goes too
+                        }
+                    } else if let fixed {
+                        fixed.coordinator.session.commit(client: textClient(input)) // the syllable, before ⌘V pastes over it
                     }
                 }
                 pauseTapChanged(event, client: input)
+                languageTapChanged(event, client: input)
                 switchTapChanged(event, client: input)
+                fixedModeTapChanged(event, client: input)
             }
             return false
         }
@@ -151,6 +251,8 @@ final class InputController: IMKInputController {
             return false
         }
         pauseTapDown = nil // a modifier with a key is a shortcut, not a tap
+        fixedTapDown = nil
+        languageTapDown = nil
         switchTapDown = nil // ⌥ or ⇧ with a key types a character, not a tap
         if maskedField(input) {
             // A masked password field: the keys go to the app as typed, as when paused.
@@ -162,15 +264,51 @@ final class InputController: IMKInputController {
             return false
         }
         return MainActor.assumeIsolated {
-            if case .shortcut(let shortcut) = Runtime.shared.settings.pauseKey,
+            if Runtime.shared.settings.fixedModes, case .shortcut(let shortcut) = Runtime.shared.settings.fixedModeKey,
                shortcut.matches(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags)) {
-                // The word being typed goes in on the next turn: a Ghostty-based terminal (cmux)
-                // sends what goes in during a key that isn't a letter as that key's escape sequence
-                // (abcd + F18 typed ~).
-                DispatchQueue.main.async { [weak self] in self?.togglePause(client: input) }
+                // Held down, the key repeats: one press, one switch.
+                if !event.isARepeat { toggleFixedMode(client: input) }
+                hideFromPage(input)
+                return true
+            }
+            let settings = Runtime.shared.settings
+            // A Korean/English key of its own: only in a fixed mode; elsewhere it is the app's.
+            if let language = fixedLanguage, !settings.pauseKeySwitchesLanguage,
+               case .shortcut(let shortcut)? = settings.languageKey,
+               shortcut.matches(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags)) {
+                // Held down, the key repeats. A key not put off is kept from a Chromium page here.
+                if event.isARepeat || !fixedToggle(language, client: input, outsideKeyEvent: false) { hideFromPage(input) }
+                return true
+            }
+            if case .shortcut(let shortcut) = settings.pauseKey,
+               shortcut.matches(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags)) {
+                if event.isARepeat || !pauseKeyPressed(client: input, outsideKeyEvent: false) { hideFromPage(input) }
                 return true
             }
             let key = key(for: event)
+            if let language = fixedLanguage {
+                // A fixed mode: no deciding. ⌥Space and ⇧Esc list the readings as the ⌥ tap does;
+                // any other key closes the list (recording the reading left) and types.
+                // Vim's own keys, and a text field paused in the automatic mode, as there.
+                if session.inVimNormalMode || session.paused {
+                    fixed?.coordinator.session.forgetRun() // keys the session doesn't see
+                    return false
+                }
+                let coordinator = coordinator(language, client: input)
+                if key == .cycle {
+                    fixedSwitchKey(language, client: input, outsideKeyEvent: false)
+                    return true
+                }
+                // The word the readings list was for, read before this key moves the caret past it.
+                let switched = coordinator.readings == nil ? nil : CaretWord.word(before: textClient(input))
+                let learned = coordinator.otherKey()
+                let handled = coordinator.session.handle(key, client: textClient(input))
+                noteHeld(coordinator.session, app: input.bundleIdentifier())
+                syncFixedStrip(coordinator, client: input, learned: learned.flatMap { learning in switched.map { ($0, learning) } })
+                log.debug("handle fixed \(String(describing: key).prefix(while: { $0 != "(" }), privacy: .public) handled=\(handled) \(coordinator.session.evidence, privacy: .public) app=\(input.bundleIdentifier() ?? "?", privacy: .public)")
+                return handled
+            }
+            if fixed != nil { settleOnModeChange(client: input) } // back in the automatic mode
             noteWordRect(input)
             // The raw field: this `handle` notes Caps Lock for the word first, then applies `cased`.
             let handled = session.handle(key, client: IMKClient(input, marks: self), capsLock: event.modifierFlags.contains(.capsLock))
@@ -219,6 +357,7 @@ final class InputController: IMKInputController {
             // first, as when pausing, or the app's own insert replaces it. The word just committed
             // can't be switched past the keys after it either, and what comes after the prompt
             // starts a new context (the session doesn't see them).
+            commitFixed(input) // a fixed mode's syllable, and its run is over
             let client = textClient(input)
             if !session.commandPressed(client: client, heldWordOnly: false) { session.commitForNewContext(client: client) }
             StripHUD.hide(force: true)
@@ -240,21 +379,183 @@ final class InputController: IMKInputController {
     /// or resume Araso in this text field. The app still gets the modifier's events, as a lone
     /// modifier does nothing.
     @MainActor private func pauseTapChanged(_ event: NSEvent, client: IMKTextInput) {
-        guard case .tap(let tap) = Runtime.shared.settings.pauseKey else { return }
+        guard case .tap(let tap) = Runtime.shared.settings.pauseKey, tapped(event, tap, since: &pauseTapDown) else { return }
+        pauseKeyPressed(client: client, outsideKeyEvent: true)
+    }
+
+    /// The pause key: pause or resume, or in a fixed mode switch Korean/English when there is no
+    /// Korean/English key of its own.
+    /// True when a fixed mode's switch kept the key from the page itself (`fixedToggle`).
+    @discardableResult
+    @MainActor private func pauseKeyPressed(client: IMKTextInput, outsideKeyEvent: Bool) -> Bool {
+        if let language = fixedLanguage, Runtime.shared.settings.pauseKeySwitchesLanguage {
+            return fixedToggle(language, client: client, outsideKeyEvent: outsideKeyEvent)
+        }
+        guard outsideKeyEvent else {
+            // The word being typed goes in on the next turn, as a fixed mode's ⌘ puts its syllable
+            // off (`fixedToggle`): a Ghostty-based terminal (cmux) sends what goes in during a key
+            // that isn't a letter as that key's escape sequence (abcd + F18 typed ~).
+            hideFromPage(client)
+            DispatchQueue.main.async { [weak self] in self?.togglePause(client: client) }
+            return true
+        }
+        togglePause(client: client)
+        return false
+    }
+
+    /// The fixed modes' own Korean/English key (`Settings.languageKey`) as a modifier tapped on its
+    /// own; in the automatic mode it does nothing.
+    @MainActor private func languageTapChanged(_ event: NSEvent, client: IMKTextInput) {
+        let settings = Runtime.shared.settings
+        guard !settings.pauseKeySwitchesLanguage, case .tap(let tap)? = settings.languageKey,
+              tapped(event, tap, since: &languageTapDown), let language = fixedLanguage else { return }
+        fixedToggle(language, client: client, outsideKeyEvent: true)
+    }
+
+    /// `tap` pressed and released on its own within a moment, `down` holding when it went down:
+    /// true on the release that completes it.
+    @MainActor private func tapped(_ event: NSEvent, _ tap: PauseKey.Tap, since down: inout Date?) -> Bool {
         guard event.keyCode == tap.keyCode else {
-            pauseTapDown = nil // another modifier joined in
-            return
+            down = nil // another modifier joined in
+            return false
         }
         let flag = NSEvent.ModifierFlags(tap)
         if event.modifierFlags.contains(flag) {
             // Only on its own, as for a switch key: a Hyper key's tap is bound to something else.
             let others = event.modifierFlags.intersection([.command, .control, .option, .shift]).subtracting(flag)
-            pauseTapDown = others.isEmpty ? Date() : nil
+            down = others.isEmpty ? Date() : nil
+            return false
+        }
+        guard let pressed = down, Date().timeIntervalSince(pressed) < 0.5 else { return false }
+        down = nil
+        return true
+    }
+
+    /// The fixed mode key (`Settings.fixedModeKey`) as a modifier tapped on its own, as the pause
+    /// key. The pause key wins when both are the same.
+    @MainActor private func fixedModeTapChanged(_ event: NSEvent, client: IMKTextInput) {
+        guard Runtime.shared.settings.fixedModes, case .tap(let tap) = Runtime.shared.settings.fixedModeKey,
+              Runtime.shared.settings.pauseKey != .tap(tap),
+              tapped(event, tap, since: &fixedTapDown) else { return }
+        toggleFixedMode(client: client)
+    }
+
+    /// A shortcut Araso took, kept from a Chromium app's page: Chromium hands the page a key the
+    /// input method took without composing anything (⌘⇧Space typed a space in Orca's terminal).
+    /// Invisible marked text for a moment makes it a composing key there; it goes on the next turn
+    /// of the run loop, before the next key.
+    @MainActor private func hideFromPage(_ client: IMKTextInput) {
+        let marked = client.markedRange()
+        guard marked.location == NSNotFound || marked.length == 0 else { return }
+        let none = NSRange(location: NSNotFound, length: NSNotFound)
+        client.setMarkedText("\u{200B}", selectionRange: NSRange(location: 1, length: 0), replacementRange: none)
+        DispatchQueue.main.async {
+            client.setMarkedText("", selectionRange: NSRange(location: 0, length: 0), replacementRange: none)
+        }
+    }
+
+    /// Between the automatic mode and the fixed mode used last.
+    @MainActor private func toggleFixedMode(client: IMKTextInput) {
+        switchMode(to: Runtime.shared.mode == .auto ? Runtime.shared.fixedMode : .auto, client: client)
+    }
+
+    /// A fixed mode's ⌘: the syllable being composed goes in, then the other fixed mode, shown
+    /// under the caret (or after an open readings list). No word changes; ⌥ turns one.
+    /// True when the key was put off to the next turn, kept from the page meanwhile.
+    @discardableResult
+    @MainActor private func fixedToggle(_ language: FixedLanguage, client: IMKTextInput, outsideKeyEvent: Bool) -> Bool {
+        let coordinator = coordinator(language, client: client)
+        // Vim's normal mode, or a terminal waiting for a password: nothing is typed into it, so
+        // only the mode changes.
+        guard !session.inVimNormalMode, !passwordPrompt(client) else {
+            switchMode(to: Mode(coordinator.other), client: client)
+            return false
+        }
+        if !outsideKeyEvent {
+            // Nothing goes in during the key; the syllable goes in on the next turn, and the key
+            // stays composing. Chromium drops text put in during a key when marked text follows it
+            // in that key (Claude's app: gksrk + F18 came out gksrk가, the 한 gone). A Ghostty-based
+            // terminal (cmux) sends what goes in during a key that isn't a letter as that key's
+            // escape sequence (F18 + 호 typed ~).
+            hideFromPage(client)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.fixedLanguage == language else { return }
+                self.fixedToggle(language, client: client, outsideKeyEvent: true)
+            }
+            return true
+        }
+        let evidence = coordinator.session.evidence
+        let next = coordinator.toggle(client: textClient(client, outsideKeyEvent: true))
+        noteHeld(coordinator.session, app: client.bundleIdentifier())
+        // What the session knew: no text.
+        log.debug("toggle \(evidence, privacy: .public) app=\(client.bundleIdentifier() ?? "?", privacy: .public)")
+        // An open readings list stays open in the next mode, its mode shown there.
+        let list = coordinator.handOverList()
+        switchMode(to: Mode(next), client: client, shown: list == nil)
+        let nextCoordinator = self.coordinator(next, client: client)
+        nextCoordinator.takeOver(left: coordinator.left)
+        if let list {
+            nextCoordinator.takeOverList(list)
+            syncFixedStrip(nextCoordinator, client: client)
+        }
+        return false
+    }
+
+    /// A fixed mode's ⌥: the word before the caret in the other script, its readings listed. Where
+    /// the app holds the text, a syllable being composed goes in first and the word turns on the
+    /// next turn of the run loop (`commitBeforeToggle`): read back in the same turn, the
+    /// text hadn't taken it yet (TextEdit, Chromium), and the wrong text was turned or none found.
+    @MainActor private func fixedSwitchKey(_ language: FixedLanguage, client: IMKTextInput, outsideKeyEvent: Bool) {
+        let coordinator = coordinator(language, client: client)
+        if coordinator.commitBeforeToggle(client: textClient(client, outsideKeyEvent: outsideKeyEvent)) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.fixedLanguage == language else { return }
+                self.fixedSwitchKey(language, client: client, outsideKeyEvent: true)
+            }
             return
         }
-        guard let down = pauseTapDown, Date().timeIntervalSince(down) < 0.5 else { return }
-        pauseTapDown = nil
-        togglePause(client: client)
+        let evidence = coordinator.session.evidence
+        if coordinator.readings == nil { fixedStripPlace = caretRect(client) }
+        let readings = coordinator.switchKey(client: textClient(client, outsideKeyEvent: outsideKeyEvent))
+        syncFixedStrip(coordinator, client: client)
+        // How many readings and which one is on screen, what the session knew, and where the list
+        // went: no text.
+        log.debug("switch fixed readings=\(readings?.texts.count ?? 0) selected=\(readings?.selected ?? -1) \(evidence, privacy: .public) at=\(self.fixedStripPlace?.debugDescription ?? "nil", privacy: .public) app=\(client.bundleIdentifier() ?? "?", privacy: .public)")
+    }
+
+    /// Changes the mode for every text field, settles this one and says so under its caret
+    /// (unless not `shown`: a readings list there shows it).
+    @MainActor func switchMode(to mode: Mode, client: IMKTextInput?, shown: Bool = true) {
+        if let client { settleOnModeChange(client: client) }
+        // A switch either way resumes a paused text field: paused, keys go through as typed
+        // whatever mode the menu bar shows.
+        if session.paused { session.togglePause(client: client.map { textClient($0) }) }
+        Runtime.shared.setMode(mode)
+        if shown { PauseHUD.show(mode: mode, caret: client.map(caretRect) ?? .zero) }
+        log.info("mode=\(mode.rawValue, privacy: .public)")
+    }
+
+    /// The readings a fixed mode's ⌥ went through, or what the dictionary just learned from
+    /// them, under the word; put away otherwise.
+    @MainActor private func syncFixedStrip(_ coordinator: FixedModeCoordinator, client: IMKTextInput,
+                                           learned: (word: WordBeforeCaret, learning: DictionaryEngine.Learning)? = nil) {
+        if let readings = coordinator.readings {
+            let place = fixedStripPlace.flatMap { Self.plausible($0) ? $0 : nil } ?? caretRect(client)
+            fixedStripPlace = place
+            StripHUD.show(readings, mode: coordinator.language, word: place) { [weak self] language in
+                guard let self, let input: IMKTextInput = self.client() else { return }
+                _ = coordinator.chooseReading(language, client: self.textClient(input, outsideKeyEvent: true)) // a click
+                self.syncFixedStrip(coordinator, client: input)
+            }
+        } else if let learned {
+            let language: Language = learned.word.script == .hangul ? .korean : .english
+            StripHUD.settle(InputSession.Learned(text: learned.word.text, language: language, learning: learned.learning),
+                            word: fixedStripPlace ?? caretRect(client))
+            fixedStripPlace = nil
+        } else {
+            fixedStripPlace = nil
+            StripHUD.hide()
+        }
     }
 
     /// A switch key (right ⌥ or right ⇧) pressed and released on its own, within a moment:
@@ -266,6 +567,15 @@ final class InputController: IMKInputController {
         let flag: NSEvent.ModifierFlags
         if case .tap(let tap) = Runtime.shared.settings.pauseKey, tap.keyCode == event.keyCode {
             switchTapDown = nil // the pause key wins where an app chose the same key
+            return
+        }
+        if Runtime.shared.settings.fixedModes, case .tap(let tap) = Runtime.shared.settings.fixedModeKey,
+           tap.keyCode == event.keyCode {
+            switchTapDown = nil // so does the fixed mode key
+            return
+        }
+        if case .tap(let tap)? = Runtime.shared.settings.languageKey, tap.keyCode == event.keyCode, fixedLanguage != nil {
+            switchTapDown = nil // and the Korean/English key in a fixed mode
             return
         }
         switch event.keyCode {
@@ -292,6 +602,10 @@ final class InputController: IMKInputController {
         // them would change the word, or the one just committed, in front of the prompt. It starts
         // the prompt as a key does: the word goes in, the strip goes away.
         guard !passwordPrompt(client) else { return }
+        if let language = fixedLanguage {
+            fixedSwitchKey(language, client: client, outsideKeyEvent: true) // a modifier tap
+            return
+        }
         noteWordRect(client)
         let handled = session.handle(key, client: textClient(client))
         syncStrip(client)
@@ -411,9 +725,11 @@ final class InputController: IMKInputController {
 
     /// Pauses or resumes this text field, and says so under the caret.
     @MainActor private func togglePause(client: IMKTextInput?) {
-        session.togglePause(client: client.map(textClient))
+        commitFixed(client) // a fixed mode's syllable, before keys go through as typed
+        session.togglePause(client: client.map { textClient($0) })
         StripHUD.hide(force: true)
         PauseHUD.show(paused: session.paused, caret: client.map(caretRect) ?? .zero)
+        Runtime.shared.showIndicator()
         log.info("paused=\(self.session.paused) app=\(self.session.app ?? "?", privacy: .public)")
     }
 
@@ -550,11 +866,28 @@ final class InputController: IMKInputController {
             // A temporary state of this text field first, then what is switched most, then the app's
             // saved settings: word conversion and, under it, what only matters while it is on. The
             // names are the settings window's, so a choice reads the same in both.
-            add(runtime.settings.pauseKey == .off ? L("Pause in This Text Field")
-                    : L("Pause in This Text Field (%@)", runtime.settings.pauseKey.label),
-                // A session from before a settings change is replaced, unpaused, on the next key.
-                #selector(togglePause(_:)), on: current.map { $0.generation == runtime.generation && $0.session.paused } ?? false)
+            if runtime.mode == .auto {
+                add(runtime.settings.pauseKey == .off ? L("Pause in This Text Field")
+                        : L("Pause in This Text Field (%@)", runtime.settings.pauseKey.label),
+                    // A session from before a settings change is replaced, unpaused, on the next key.
+                    #selector(togglePause(_:)), on: current.map { $0.generation == runtime.generation && $0.session.paused } ?? false)
+            } else {
+                let key = runtime.settings.fixedLanguageKey
+                add(key == .off ? L("Switch Korean/English") : L("Switch Korean/English (%@)", key.label), #selector(fixedToggle(_:)))
+                if !runtime.settings.pauseKeySwitchesLanguage {
+                    add(runtime.settings.pauseKey == .off ? L("Pause in This Text Field")
+                            : L("Pause in This Text Field (%@)", runtime.settings.pauseKey.label),
+                        #selector(togglePause(_:)), on: current.map { $0.generation == runtime.generation && $0.session.paused } ?? false)
+                }
+            }
             menu.addItem(.separator())
+            // The mode, for every text field: decided per word, or one language without deciding.
+            if runtime.settings.fixedModes {
+                for mode in Mode.allCases {
+                    add(PauseHUD.label(for: mode), #selector(chooseMode(_:)), on: runtime.mode == mode, value: mode.rawValue)
+                }
+                menu.addItem(.separator())
+            }
             add(L("Japanese Input"), #selector(toggleJapanese(_:)), on: runtime.settings.japanese)
             add(L("Live Conversion"), #selector(toggleLiveConversion(_:)), on: runtime.settings.liveConversion,
                 enabled: runtime.japaneseLoaded, indent: 1) // also where only an app has Japanese on
@@ -562,7 +895,7 @@ final class InputController: IMKInputController {
             if let app = current?.session.app ?? client()?.bundleIdentifier() {
                 let policies = AppPolicies.load()
                 let policy = policies.policy(for: app)
-                let listed = policies.overrides[app] != nil
+                let listed = policies.overrides[app] != nil || policies.terminalApps.contains(app)
                 add(listed ? L("%@ — App Settings", AppName.of(app)) : L("%@ — Default Settings", AppName.of(app)), nil)
                 add(L("Convert Words"), #selector(toggleDisabled(_:)), on: policy.enabled, indent: 1, value: app)
                 // Greyed while words aren't converted: they only matter while they are.
@@ -616,6 +949,18 @@ final class InputController: IMKInputController {
     private func appOf(_ sender: Any?) -> String? {
         if let app = menuItem(sender)?.representedObject as? String { return app }
         return MainActor.assumeIsolated { current?.session.app }
+    }
+
+    @objc func fixedToggle(_ sender: Any?) {
+        MainActor.assumeIsolated {
+            guard let language = fixedLanguage, let input: IMKTextInput = client() else { return }
+            fixedToggle(language, client: input, outsideKeyEvent: true) // the menu
+        }
+    }
+
+    @objc func chooseMode(_ sender: Any?) {
+        guard let raw = menuItem(sender)?.representedObject as? String, let mode = Mode(rawValue: raw) else { return }
+        MainActor.assumeIsolated { switchMode(to: mode, client: client() as IMKTextInput?) }
     }
 
     @objc func toggleJapanese(_ sender: Any?) {
@@ -695,11 +1040,13 @@ private final class IMKClient: TextClient {
     private let input: IMKTextInput
     /// Where the system's marked-text styles come from (`mark(forStyle:at:)`).
     private weak var marks: IMKInputController?
+    let outsideKeyEvent: Bool
     private static let noRange = NSRange(location: NSNotFound, length: 0)
 
-    init(_ input: IMKTextInput, marks: IMKInputController) {
+    init(_ input: IMKTextInput, marks: IMKInputController, outsideKeyEvent: Bool = false) {
         self.input = input
         self.marks = marks
+        self.outsideKeyEvent = outsideKeyEvent
     }
 
     func setMarkedText(_ text: String) {

@@ -29,6 +29,54 @@ import Testing
         #expect(!Settings.load(from: url).returnConfirmsOnly)
     }
 
+    /// The fixed modes' settings: the fixed mode key (⌘⇧Space by default; Caps Lock, which
+    /// earlier builds wrote, falls back to it) and the menu bar indicator (on by default).
+    @Test func fixedModeSettingsRoundTrip() throws {
+        let url = dir.appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{ "japanese": true }"#.utf8).write(to: url)
+        #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)   // ⌘⇧Space unless changed
+        #expect(Settings.load(from: url).menuBarIndicator)
+        let shortcut = PauseKey.Shortcut(keyCode: 0, modifiers: [.control, .option], key: "A")
+        try Settings(fixedModeKey: .shortcut(shortcut), menuBarIndicator: false).save(to: url)
+        #expect(Settings.load(from: url).fixedModeKey == .shortcut(shortcut))
+        #expect(!Settings.load(from: url).menuBarIndicator)
+        try Data(#"{ "fixedModeKey": "capsLock" }"#.utf8).write(to: url)   // macOS keeps Caps Lock from input methods
+        #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)
+        try Settings(fixedModeKey: .tap(.rightShift)).save(to: url)
+        #expect(Settings.load(from: url).fixedModeKey == .tap(.rightShift))
+        try Settings(fixedModeKey: .off).save(to: url)
+        #expect(Settings.load(from: url).fixedModeKey == .off)
+    }
+
+    /// The fixed modes' Korean/English key: the pause key's unless set; set, the pause key pauses there.
+    @Test func fixedModesAreOffUnlessTurnedOn() throws {
+        #expect(!Settings().fixedModes)
+        let url = dir.appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{ "japanese": true }"#.utf8).write(to: url)
+        #expect(!Settings.load(from: url).fixedModes)
+        try Data(#"{ "fixedModes": true }"#.utf8).write(to: url)
+        #expect(Settings.load(from: url).fixedModes)
+    }
+
+    @Test func languageKeyFollowsThePauseKeyUnlessSet() throws {
+        let url = dir.appendingPathComponent("settings.json")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{ "pauseKey": { "keyCode": 79, "modifiers": [], "key": "F18" } }"#.utf8).write(to: url)
+        let f18 = PauseKey.shortcut(.init(keyCode: 79, modifiers: [], key: "F18"))
+        var settings = Settings.load(from: url)
+        #expect(settings.languageKey == nil && settings.fixedLanguageKey == f18 && settings.pauseKeySwitchesLanguage)
+        settings.languageKey = .tap(.rightShift)
+        try settings.save(to: url)
+        settings = Settings.load(from: url)
+        #expect(settings.fixedLanguageKey == .tap(.rightShift) && !settings.pauseKeySwitchesLanguage)
+        settings.languageKey = nil
+        try settings.save(to: url)
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        #expect(saved?["languageKey"] == nil && Settings.load(from: url).pauseKeySwitchesLanguage)
+    }
+
     /// Before pauseKey, right ⌘ was turned off with rightCommandPause; that still holds, and a
     /// save moves it into pauseKey.
     @Test func rightCommandPauseOffMeansNoPauseKey() throws {

@@ -32,6 +32,11 @@ dictionary=.build/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverter
 [[ -d "$dictionary" ]] || { echo "missing $dictionary (swift package resolve)"; exit 1; }
 cp -R "$dictionary" "$app/Contents/Resources/Dictionary"
 swift scripts/make-icon.swift "$app/Contents/Resources/Araso.tiff"
+# The modes' indicators (the HUD under the caret and the menu bar item): 한, A, and A/한 for automatic.
+swift scripts/make-icon.swift --glyph 한 "$app/Contents/Resources/ArasoKorean.tiff"
+swift scripts/make-icon.swift --glyph A "$app/Contents/Resources/ArasoEnglish.tiff"
+swift scripts/make-icon.swift --split "$app/Contents/Resources/ArasoAuto.tiff"
+swift scripts/make-icon.swift --split --slash "$app/Contents/Resources/ArasoAutoPaused.tiff"
 
 # Licenses of everything compiled or copied into the app (MIT and Apache-2.0 ask for them
 # to travel with the binary). A dependency without a license file stops the build.

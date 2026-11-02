@@ -10,6 +10,8 @@ final class CapsLockClient: TextClient {
 
     init(_ base: TextClient) { self.base = base }
 
+    var outsideKeyEvent: Bool { base.outsideKeyEvent }
+
     func setMarkedText(_ text: String) { base.setMarkedText(Self.capitals(text)) }
     func setMarkedText(_ text: String, replacing range: NSRange) { base.setMarkedText(Self.capitals(text), replacing: range) }
     func setMarkedText(_ text: String, selectedClause: NSRange, replacing range: NSRange?) {

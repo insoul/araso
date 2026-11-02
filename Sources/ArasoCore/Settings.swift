@@ -42,17 +42,40 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The language of the settings window, the input menu and the rest of the UI: "en" or "ko";
     /// absent follows the system's.
     public var displayLanguage: String?
+    /// The fixed modes (Korean or English, no deciding) are on: their keys, the input menu's modes,
+    /// the menu bar item and each app's mode apply. Off, Araso decides every word, as before them.
+    public var fixedModes: Bool = false
+    /// The key that switches between the automatic mode and the fixed mode last used: ⌘⇧Space
+    /// unless changed (⌘Space is Spotlight's), a tap or shortcut in the pause key's format, or off (the input menu's
+    /// items remain). Not Caps Lock: macOS handles it before an input method sees it.
+    public var fixedModeKey: PauseKey = .commandShiftSpace
+    /// The key that switches Korean/English in a fixed mode (the word before the caret stays),
+    /// in the pause key's format; absent, the pause key does it there. Set, the pause key pauses in
+    /// a fixed mode too.
+    public var languageKey: PauseKey?
+    /// What switches Korean/English in a fixed mode: `languageKey`, else the pause key.
+    public var fixedLanguageKey: PauseKey { languageKey ?? pauseKey }
+    /// The pause key switches Korean/English in a fixed mode (no `languageKey` of its own) instead of pausing.
+    public var pauseKeySwitchesLanguage: Bool { fixedLanguageKey == pauseKey }
+    /// Araso's own menu bar item showing the mode (자동, 한, A), since the input source's icon can't change.
+    public var menuBarIndicator: Bool = true
 
     public init(japanese: Bool = false, liveConversion: Bool = false, pauseKey: PauseKey = .standard,
                 returnConfirmsOnly: Bool = true, checkForUpdates: Bool = true, japaneseEngine: String = "apple",
                 fullWidthDigits: Bool = false, fullWidthSpace: Bool = false, latinLayout: LatinLayout = .qwerty,
                 koreanLayout: KoreanLayout = .dubeolsik, japaneseLayout: LatinLayout? = nil,
-                displayLanguage: String? = nil, fixSlips: Bool = false) {
+                displayLanguage: String? = nil, fixSlips: Bool = false,
+                fixedModes: Bool = false, fixedModeKey: PauseKey = .commandShiftSpace, languageKey: PauseKey? = nil,
+                menuBarIndicator: Bool = true) {
         self.displayLanguage = displayLanguage
         self.fixSlips = fixSlips
         self.latinLayout = latinLayout
         self.koreanLayout = koreanLayout
         self.japaneseLayout = japaneseLayout
+        self.fixedModes = fixedModes
+        self.fixedModeKey = fixedModeKey
+        self.languageKey = languageKey
+        self.menuBarIndicator = menuBarIndicator
         self.fullWidthDigits = fullWidthDigits
         self.fullWidthSpace = fullWidthSpace
         self.japanese = japanese
@@ -84,6 +107,10 @@ public struct Settings: Codable, Equatable, Sendable {
         koreanLayout = value(.koreanLayout, .dubeolsik)
         japaneseLayout = value(.japaneseLayout, nil as LatinLayout?)
         displayLanguage = value(.displayLanguage, nil as String?)
+        fixedModes = value(.fixedModes, false)
+        fixedModeKey = value(.fixedModeKey, .commandShiftSpace)
+        languageKey = value(.languageKey, nil as PauseKey?)
+        menuBarIndicator = value(.menuBarIndicator, true)
     }
 
     private enum LegacyKeys: String, CodingKey { case rightCommandPause }
@@ -111,6 +138,7 @@ public struct Settings: Codable, Equatable, Sendable {
         object[LegacyKeys.rightCommandPause.rawValue] = nil // now in pauseKey
         if japaneseLayout == nil { object[CodingKeys.japaneseLayout.stringValue] = nil } // follows English again
         if displayLanguage == nil { object[CodingKeys.displayLanguage.stringValue] = nil } // follows the system again
+        if languageKey == nil { object[CodingKeys.languageKey.stringValue] = nil } // the pause key again
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
