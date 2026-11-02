@@ -164,7 +164,10 @@ final class InputController: IMKInputController {
         return MainActor.assumeIsolated {
             if case .shortcut(let shortcut) = Runtime.shared.settings.pauseKey,
                shortcut.matches(keyCode: event.keyCode, modifiers: KeyModifiers(event.modifierFlags)) {
-                togglePause(client: input)
+                // The word being typed goes in on the next turn: a Ghostty-based terminal (cmux)
+                // sends what goes in during a key that isn't a letter as that key's escape sequence
+                // (abcd + F18 typed ~).
+                DispatchQueue.main.async { [weak self] in self?.togglePause(client: input) }
                 return true
             }
             let key = key(for: event)

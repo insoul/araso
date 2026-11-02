@@ -277,7 +277,8 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
 - The pause key (`Settings.pauseKey`: a right modifier tap, by default ⌘, read from flagsChanged, or a
   shortcut caught in keyDown, both in `InputController`) pauses the session until it is pressed again,
   `activate`, or a settings change (a fresh session). The menu icon can't change, so `PauseHUD`
-  shows a white A under the caret for a moment, struck through on gray when paused (drawn at
+  shows a white A under the caret for a moment, struck through on gray when paused (a shortcut caught in
+  keyDown, F18, pauses on the next turn of the run loop: cmux typed abcd + F18 as ~) (drawn at
   runtime: the joined mark doesn't read at this size), for the menu's toggle too. It copies the system's input source
   indicator, measured on screen: size, gap, and the accent color's components taken as Display P3.
 - After a word ends with Space or punctuation, only the word is inserted and `handle` returns
