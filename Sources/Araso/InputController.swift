@@ -51,6 +51,9 @@ final class InputController: IMKInputController {
     /// answered its window's top left now and then (the caret not yet where the text went in).
     private var fixedStripPlace: NSRect?
 
+    /// The mode about to show under the caret of a text field just entered (`showModeOnEntering`).
+    private var enteredIndicator: DispatchWorkItem?
+
     /// The mode every controller follows (`Runtime.mode`); its fixed language, if it is a fixed mode.
     @MainActor private var fixedLanguage: FixedLanguage? { Runtime.shared.mode.fixedLanguage }
 
@@ -93,10 +96,11 @@ final class InputController: IMKInputController {
         StripHUD.hide(force: true)
     }
 
-    /// This text field is paused (the pause key), for the menu bar item. Doesn't build a session.
-    @MainActor var isPaused: Bool {
-        guard let current, current.generation == Runtime.shared.generation else { return false }
-        return current.session.paused
+    /// What this text field types while paused (the pause key), nil when it isn't paused, for the
+    /// menu bar item. Doesn't build a session.
+    @MainActor var pausedLanguage: FixedLanguage? {
+        guard let current, current.generation == Runtime.shared.generation, current.session.paused else { return nil }
+        return current.session.pausedLanguage
     }
 
     /// This client's session, rebuilt (after committing what was being typed) when a setting changed.
@@ -146,8 +150,31 @@ final class InputController: IMKInputController {
             Runtime.shared.showIndicator() // this text field isn't paused
             let policy = session.policy
             if let client { enterApp(app, mode: policy.mode, client: client) }
+            showModeOnEntering(enabled: policy.enabled)
             log.info("activate \(app ?? "?", privacy: .public) enabled=\(policy.enabled) threshold=\(policy.conversionThreshold) switchKeys=\(SwitchKey.allCases.filter(policy.switchKeys.contains).map(\.rawValue).joined(separator: ","), privacy: .public) holdSpace=\(policy.holdSpace) replacements=\(self.session.replacements.count)")
         }
+    }
+
+    /// This text field became active: the mode for a moment under its caret, with the fixed modes
+    /// on (off, there is only the automatic mode to tell). Never paused here: `activate` resumes.
+    /// A moment later, since the app doesn't place its caret in time (and for the last of several
+    /// activations in a row), and only if the caret is known and nothing is typed or masked yet.
+    @MainActor private func showModeOnEntering(enabled: Bool) {
+        enteredIndicator?.cancel()
+        guard enabled, Runtime.shared.settings.fixedModes else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, Runtime.shared.active === self, !self.session.paused,
+                      let input: IMKTextInput = self.client(), !self.maskedField(input), !PasswordPrompt.isWaiting() else { return }
+                let marked = input.markedRange()
+                guard marked.location == NSNotFound || marked.length == 0 else { return }
+                let caret = self.caretRect(input)
+                guard Self.plausible(caret) else { return }
+                PauseHUD.show(mode: Runtime.shared.mode, caret: caret, seconds: 2.5)
+            }
+        }
+        enteredIndicator = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
     }
 
     /// A text field of another app than the last one came to the front: Araso goes to the mode
@@ -174,6 +201,7 @@ final class InputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         MainActor.assumeIsolated {
+            enteredIndicator?.cancel()
             commitFixed(textInput(sender))
             session.commit(client: textInput(sender).map { textClient($0) })
             StripHUD.hide(force: true)
@@ -309,6 +337,13 @@ final class InputController: IMKInputController {
                 return handled
             }
             if fixed != nil { settleOnModeChange(client: input) } // back in the automatic mode
+            if session.paused, key == .cycle, !session.inVimNormalMode {
+                // On the next turn, as the pause key's: the syllable going in during ⇧Esc would be
+                // that key's escape sequence in a Ghostty-based terminal.
+                hideFromPage(input)
+                DispatchQueue.main.async { [weak self] in self?.switchPausedLanguage(client: input) }
+                return true
+            }
             noteWordRect(input)
             // The raw field: this `handle` notes Caps Lock for the word first, then applies `cased`.
             let handled = session.handle(key, client: IMKClient(input, marks: self), capsLock: event.modifierFlags.contains(.capsLock))
@@ -606,6 +641,10 @@ final class InputController: IMKInputController {
             fixedSwitchKey(language, client: client, outsideKeyEvent: true) // a modifier tap
             return
         }
+        if session.paused {
+            switchPausedLanguage(client: client)
+            return
+        }
         noteWordRect(client)
         let handled = session.handle(key, client: textClient(client))
         syncStrip(client)
@@ -728,9 +767,23 @@ final class InputController: IMKInputController {
         commitFixed(client) // a fixed mode's syllable, before keys go through as typed
         session.togglePause(client: client.map { textClient($0) })
         StripHUD.hide(force: true)
-        PauseHUD.show(paused: session.paused, caret: client.map(caretRect) ?? .zero)
+        let caret = client.map(caretRect) ?? .zero
+        if !session.paused, Runtime.shared.settings.fixedModes {
+            PauseHUD.show(mode: Runtime.shared.mode, caret: caret) // the mode it is back in, as on a switch
+        } else {
+            PauseHUD.show(paused: session.paused, language: session.pausedLanguage, mode: Runtime.shared.mode, caret: caret)
+        }
         Runtime.shared.showIndicator()
-        log.info("paused=\(self.session.paused) app=\(self.session.app ?? "?", privacy: .public)")
+        log.info("paused=\(self.session.paused) language=\(self.session.pausedLanguage.rawValue, privacy: .public) app=\(self.session.app ?? "?", privacy: .public)")
+    }
+
+    /// Paused: a switch key switches the language typed, no word changed, and says so under the caret.
+    @MainActor private func switchPausedLanguage(client: IMKTextInput) {
+        guard session.paused else { return }
+        session.switchPausedLanguage(client: textClient(client, outsideKeyEvent: true))
+        PauseHUD.show(paused: true, language: session.pausedLanguage, mode: Runtime.shared.mode, caret: caretRect(client))
+        Runtime.shared.showIndicator()
+        log.info("paused language=\(self.session.pausedLanguage.rawValue, privacy: .public) app=\(self.session.app ?? "?", privacy: .public)")
     }
 
     /// The caret's line in screen coordinates, or `.zero` when the app doesn't say: where the

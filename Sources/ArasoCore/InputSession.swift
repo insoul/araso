@@ -358,8 +358,14 @@ public final class InputSession {
     /// if the word leaves Japanese, so English doesn't get an apostrophe nobody typed.
     private var addedNMarker = false
     private var previousLanguage: Language? {
-        didSet { if previousLanguage == nil { openBrackets.removeAll() } } // a new context
+        didSet {
+            if previousLanguage == nil { openBrackets.removeAll() } // a new context
+            wordBeforePause = previousLanguage
+        }
     }
+    /// `previousLanguage` on this line, for the pause key: gone past a Return, an arrow or any
+    /// other key that isn't typing (`handle`), where `previousLanguage` stays.
+    private var wordBeforePause: Language?
     private var lastCommit: Committed?
     /// The word just committed, switched, then ← or → where the mark waits for the app's caret move
     /// (`deferFixing`): `caretMoved` makes it the fix. `right`: the arrow was →.
@@ -389,9 +395,16 @@ public final class InputSession {
     /// The mode vim last reported (`vimChanged`), nil when no vim is reporting. In normal mode
     /// every key goes straight through; while vim reports at all, Esc is vim's.
     private var vimMode: VimSignal?
-    /// The user paused Araso in this text field (the pause key): keys go through as typed
-    /// until the next tap or another text field.
+    /// The user paused Araso in this text field (the pause key): nothing is decided until the
+    /// next tap or another text field. Keys go through as typed in English, and compose one
+    /// syllable at a time in Korean, as a fixed mode's do (`pausedTyping`).
     public private(set) var paused = false
+    /// What a paused text field types: the other language than the word right before the pause,
+    /// since a pause comes when a word didn't come out as wanted (English when there is none, or
+    /// it was Japanese). A switch key switches it, no word changed (`switchPausedLanguage`).
+    public private(set) var pausedLanguage: FixedLanguage = .english
+    /// The Korean syllable being composed while paused.
+    private var pausedTyping: FixedSession?
     /// Caps Lock was on when the word being typed (or the one just committed) started: the field
     /// is seen through `CapsLockClient` (`cased`), English going in in capitals.
     public private(set) var capsWord = false
@@ -476,15 +489,51 @@ public final class InputSession {
         fixing = nil
         recent.removeAll()
         paused = false
+        pausedTyping = nil
         resetRun()
     }
 
     /// Pauses or resumes Araso in this text field; what was being typed goes in first.
     public func togglePause(client: TextClient?) {
-        if !paused { commit(client: client) }
+        if paused {
+            commit(client: client) // the syllable being composed
+            pausedTyping = nil
+        } else {
+            // The word being typed, else the word just committed as it reads now (a switch key may
+            // have changed it), else the last word that went in, the app's commit too (a pause key
+            // put off to the next turn, F18): none past a Return or an arrow, so lazygit started on
+            // a line of its own gets English.
+            let typing = !keys.isEmpty || conversion != nil
+            let committed = lastCommit?.language.sentenceLanguage
+            commit(client: client)
+            let before = typing ? wordBeforePause : committed ?? wordBeforePause
+            pausedLanguage = before == .english ? .korean : .english
+        }
         paused.toggle()
         previousLanguage = nil
         resetRun()
+    }
+
+    /// A key while paused: a switch key switches the language, Korean composes, English goes to
+    /// the app as typed. Vim's normal mode gets every key, as when not paused.
+    private func handlePaused(_ key: Key, client: TextClient) -> Bool {
+        guard vimMode != .normal else { return false }
+        if key == .cycle {
+            switchPausedLanguage(client: client)
+            return true
+        }
+        guard pausedLanguage == .korean else { return false }
+        let typing = pausedTyping ?? FixedSession(language: .korean)
+        pausedTyping = typing
+        return typing.handle(key, client: client)
+    }
+
+    /// Paused: the syllable being composed goes in, and the other language is typed from here.
+    public func switchPausedLanguage(client: TextClient) {
+        guard paused else { return }
+        pausedTyping?.commit(client: client)
+        pausedTyping = nil
+        pausedLanguage = pausedLanguage == .korean ? .english : .korean
     }
 
     /// Vim's mode, from `Araso --vim` (the caller checks it came from this app).
@@ -556,9 +605,14 @@ public final class InputSession {
         fixedSlip = nil
         // After the clears: what this teaches is `learned`, the strip's note for this key.
         if let deferred = fixAfterArrow { fixAfterArrow = nil; learnUnmarked(deferred.commit) }
+        switch key {
+        case .letter, .printable, .shiftSpace, .delete, .escape, .cycle: break
+        default: wordBeforePause = nil // a word Return confirms comes back as it goes in
+        }
         let inKoreanSymbols = afterKoreanSymbol
         afterKoreanSymbol = false
-        guard policy.enabled, !paused else { return false }
+        guard policy.enabled else { return false }
+        if paused { return handlePaused(key, client: client) }
         if vimMode == .normal {
             // Vim's normal mode: every key is a command. ⇧Esc is the way out if vim's last word
             // was lost (Vim not seeing the terminal's focus change): it only says "decide words".
@@ -966,6 +1020,11 @@ public final class InputSession {
     /// learned capsule over. With `heldWordOnly` false, a fix in progress is confirmed too.
     @discardableResult
     public func commandPressed(client: TextClient, heldWordOnly: Bool) -> Bool {
+        if paused {
+            // The syllable, before ⌘V pastes over it; Ctrl+V reaches Windows' session as a key.
+            if !heldWordOnly { pausedTyping?.commit(client: client) }
+            return false
+        }
         if heldWordOnly, heldBoundary == nil { return false }
         guard !keys.isEmpty || conversion != nil || fixing != nil || guessing?.marked == true else { return false }
         readings = nil // as on any key: the strip is synced right after this
@@ -980,6 +1039,10 @@ public final class InputSession {
 
     /// Commits whatever is in progress as-is (focus change, shortcut, deactivation).
     public func commit(client: TextClient?) {
+        if paused {
+            if let client { pausedTyping?.commit(client: client) }
+            return
+        }
         if fixing != nil { return confirmFixing(client: client) }
         if let client { settleMarkedGuess(client) }
         closeFlipWindow()

@@ -37,6 +37,13 @@ swift scripts/make-icon.swift --glyph 한 "$app/Contents/Resources/ArasoKorean.t
 swift scripts/make-icon.swift --glyph A "$app/Contents/Resources/ArasoEnglish.tiff"
 swift scripts/make-icon.swift --split "$app/Contents/Resources/ArasoAuto.tiff"
 swift scripts/make-icon.swift --split --slash "$app/Contents/Resources/ArasoAutoPaused.tiff"
+swift scripts/make-icon.swift --split --slash --dim A "$app/Contents/Resources/ArasoAutoPausedKorean.tiff"
+swift scripts/make-icon.swift --split --slash --dim 한 "$app/Contents/Resources/ArasoAutoPausedEnglish.tiff"
+# The same in two layers, for the menu bar item to color the language typed (menuBarLanguageColors).
+swift scripts/make-icon.swift --split --slash --dim A --layer active "$app/Contents/Resources/ArasoAutoPausedKoreanActive.tiff"
+swift scripts/make-icon.swift --split --slash --dim A --layer rest "$app/Contents/Resources/ArasoAutoPausedKoreanRest.tiff"
+swift scripts/make-icon.swift --split --slash --dim 한 --layer active "$app/Contents/Resources/ArasoAutoPausedEnglishActive.tiff"
+swift scripts/make-icon.swift --split --slash --dim 한 --layer rest "$app/Contents/Resources/ArasoAutoPausedEnglishRest.tiff"
 
 # Licenses of everything compiled or copied into the app (MIT and Apache-2.0 ask for them
 # to travel with the binary). A dependency without a license file stops the build.

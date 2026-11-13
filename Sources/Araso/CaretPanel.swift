@@ -20,17 +20,26 @@ import Cocoa
     /// say the same thing.
     static let koreanFill = NSColor(srgbRed: 1, green: 0x95 / 255, blue: 0, alpha: 1)
 
-    /// The capsule's color for `mode` where it is shown: orange for the fixed Korean mode, else the
-    /// indicator's blue.
+    /// The fixed English mode's green: the indicator's blue is Araso's own (the automatic mode, a
+    /// candidate), and English in that blue couldn't be told from it at a glance (2026-11-04).
+    static let englishFill = NSColor(srgbRed: 0x30 / 255, green: 0xB0 / 255, blue: 0x50 / 255, alpha: 1)
+
+    /// The capsule's color for `mode` where it is shown: orange for the fixed Korean mode, green for
+    /// the English one, else the indicator's blue.
     static func fill(for mode: Mode) -> NSColor {
-        mode == .korean ? koreanFill : indicatorFill
+        switch mode {
+        case .korean: return koreanFill
+        case .english: return englishFill
+        case .auto: return indicatorFill
+        }
     }
 
-    /// The thumb's color on a reading in `language`: the Korean mode's orange for Korean, halfway
-    /// between it and the blue for a mixed one (English and Korean), else the blue.
+    /// The thumb's color on a reading in `language`: the fixed modes' orange for Korean and green
+    /// for English, between the orange and the blue for a mixed one (English and Korean), else the blue.
     static func fill(for language: Language) -> NSColor {
         switch language {
         case .korean: return koreanFill
+        case .english: return englishFill
         case .mixed: return mixedFill
         default: return indicatorFill
         }

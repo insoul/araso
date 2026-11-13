@@ -59,6 +59,9 @@ public struct Settings: Codable, Equatable, Sendable {
     public var pauseKeySwitchesLanguage: Bool { fixedLanguageKey == pauseKey }
     /// Araso's own menu bar item showing the mode (자동, 한, A), since the input source's icon can't change.
     public var menuBarIndicator: Bool = true
+    /// That item in the language's color: a fixed mode's letter, and the language typed and the
+    /// slash while paused in the automatic mode. Off, or in the automatic mode, it is the menu bar's.
+    public var menuBarLanguageColors: Bool = true
 
     public init(japanese: Bool = false, liveConversion: Bool = false, pauseKey: PauseKey = .standard,
                 returnConfirmsOnly: Bool = true, checkForUpdates: Bool = true, japaneseEngine: String = "apple",
@@ -66,7 +69,7 @@ public struct Settings: Codable, Equatable, Sendable {
                 koreanLayout: KoreanLayout = .dubeolsik, japaneseLayout: LatinLayout? = nil,
                 displayLanguage: String? = nil, fixSlips: Bool = false,
                 fixedModes: Bool = false, fixedModeKey: PauseKey = .commandShiftSpace, languageKey: PauseKey? = nil,
-                menuBarIndicator: Bool = true) {
+                menuBarIndicator: Bool = true, menuBarLanguageColors: Bool = true) {
         self.displayLanguage = displayLanguage
         self.fixSlips = fixSlips
         self.latinLayout = latinLayout
@@ -76,6 +79,7 @@ public struct Settings: Codable, Equatable, Sendable {
         self.fixedModeKey = fixedModeKey
         self.languageKey = languageKey
         self.menuBarIndicator = menuBarIndicator
+        self.menuBarLanguageColors = menuBarLanguageColors
         self.fullWidthDigits = fullWidthDigits
         self.fullWidthSpace = fullWidthSpace
         self.japanese = japanese
@@ -111,6 +115,7 @@ public struct Settings: Codable, Equatable, Sendable {
         fixedModeKey = value(.fixedModeKey, .commandShiftSpace)
         languageKey = value(.languageKey, nil as PauseKey?)
         menuBarIndicator = value(.menuBarIndicator, true)
+        menuBarLanguageColors = value(.menuBarLanguageColors, true)
     }
 
     private enum LegacyKeys: String, CodingKey { case rightCommandPause }

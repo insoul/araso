@@ -12,9 +12,10 @@ private let log = Logger(subsystem: "com.nyttastudio.inputmethod.Araso", categor
     private static var onSelect: ((Mode) -> Void)?
     private static let target = Target()
 
-    /// Shows the item with `mode`'s icon, struck through when the text field in front is paused,
-    /// or takes it down when `shown` is false.
-    static func update(_ mode: Mode, paused: Bool, shown: Bool, onSelect: @escaping (Mode) -> Void) {
+    /// Shows the item with `mode`'s icon, struck through when the text field in front is paused
+    /// (`paused`: the language it types there), or takes it down when `shown` is false.
+    /// `colored`: `Settings.menuBarLanguageColors`.
+    static func update(_ mode: Mode, paused: FixedLanguage?, colored: Bool, shown: Bool, onSelect: @escaping (Mode) -> Void) {
         self.onSelect = onSelect
         guard shown else {
             if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -23,11 +24,74 @@ private let log = Logger(subsystem: "com.nyttastudio.inputmethod.Araso", categor
             return
         }
         let item = self.item ?? make()
-        item.button?.image = PauseHUD.icon(for: mode, paused: paused)
-        item.button?.setAccessibilityLabel(paused ? L("Araso: paused") : PauseHUD.label(for: mode))
+        item.button?.image = image(for: mode, paused: paused, colored: colored)
+        let pausedLabel = mode != .auto ? L("Araso: paused")
+            : paused == .korean ? L("Araso: paused, typing Korean") : L("Araso: paused, typing English")
+        item.button?.setAccessibilityLabel(paused != nil ? pausedLabel : PauseHUD.label(for: mode))
         for (index, candidate) in Mode.allCases.enumerated() {
             item.menu?.item(at: index)?.state = candidate == mode ? .on : .off
         }
+    }
+
+    /// `mode`'s icon, a template the menu bar tints. `colored`, a fixed mode's letter is in its
+    /// color, and paused in the automatic mode the letter of the language typed and the slash are;
+    /// the faint letter stays the menu bar's.
+    private static func image(for mode: Mode, paused: FixedLanguage?, colored: Bool) -> NSImage? {
+        let plain = PauseHUD.icon(for: mode, paused: paused != nil, language: paused)
+        guard colored, let plain else { return plain }
+        if let paused {
+            let name = paused == .korean ? "ArasoAutoPausedKorean" : "ArasoAutoPausedEnglish"
+            guard mode == .auto, let rest = PauseHUD.icon(name + "Rest"), let active = PauseHUD.icon(name + "Active") else { return plain }
+            return layered([(rest, .menuBar), (active, .language(paused))], size: plain.size)
+        }
+        guard let language = mode.fixedLanguage else { return plain }
+        return layered([(plain, .language(language))], size: plain.size)
+    }
+
+    /// What fills a layer, known only when it is drawn: the menu bar goes light and dark with what
+    /// is behind it.
+    private enum Ink {
+        case menuBar, language(FixedLanguage)
+
+        /// A template's color in the menu bar is solid, where `labelColor` is a little see-through.
+        /// The languages' colors, not the capsule's: pastel on a dark menu bar, deep on a light one,
+        /// since a solid color hardly showed on a mid-blue one (#6080A0, the wallpaper through it).
+        @MainActor var color: NSColor {
+            switch self {
+            case .menuBar: return ModeStatusItem.menuBarIsDark ? .white : .black
+            case .language(.korean):
+                return ModeStatusItem.menuBarIsDark ? NSColor(srgbRed: 1, green: 0xC9 / 255, blue: 0x8A / 255, alpha: 1)
+                    : NSColor(srgbRed: 0xC2 / 255, green: 0x57 / 255, blue: 0, alpha: 1)
+            case .language(.english):
+                return ModeStatusItem.menuBarIsDark ? NSColor(srgbRed: 0xA8 / 255, green: 0xF0 / 255, blue: 0xB8 / 255, alpha: 1)
+                    : NSColor(srgbRed: 0x1B / 255, green: 0x8A / 255, blue: 0x3A / 255, alpha: 1)
+            }
+        }
+    }
+
+    /// The menu bar reads as dark: its templates come out white.
+    private static var menuBarIsDark: Bool {
+        let appearance = item?.button?.effectiveAppearance ?? NSApplication.shared.effectiveAppearance
+        let match = appearance.bestMatch(from: [.aqua, .vibrantLight, .darkAqua, .vibrantDark])
+        return match == .darkAqua || match == .vibrantDark
+    }
+
+    /// Templates' shapes filled with their inks, one over the other. Drawn each time it is shown
+    /// (`cacheMode`), so the colors follow the menu bar between light and dark.
+    private static func layered(_ layers: [(shape: NSImage, ink: Ink)], size: NSSize) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            for layer in layers {
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                layer.shape.draw(in: rect)
+                MainActor.assumeIsolated { layer.ink.color }.setFill()
+                rect.fill(using: .sourceIn)
+                context.endTransparencyLayer()
+            }
+            return true
+        }
+        image.cacheMode = .never
+        return image
     }
 
     private static func make() -> NSStatusItem {

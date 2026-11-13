@@ -37,10 +37,12 @@ import Testing
         try Data(#"{ "japanese": true }"#.utf8).write(to: url)
         #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)   // ⌘⇧Space unless changed
         #expect(Settings.load(from: url).menuBarIndicator)
+        #expect(Settings.load(from: url).menuBarLanguageColors)
         let shortcut = PauseKey.Shortcut(keyCode: 0, modifiers: [.control, .option], key: "A")
-        try Settings(fixedModeKey: .shortcut(shortcut), menuBarIndicator: false).save(to: url)
+        try Settings(fixedModeKey: .shortcut(shortcut), menuBarIndicator: false, menuBarLanguageColors: false).save(to: url)
         #expect(Settings.load(from: url).fixedModeKey == .shortcut(shortcut))
         #expect(!Settings.load(from: url).menuBarIndicator)
+        #expect(!Settings.load(from: url).menuBarLanguageColors)
         try Data(#"{ "fixedModeKey": "capsLock" }"#.utf8).write(to: url)   // macOS keeps Caps Lock from input methods
         #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)
         try Settings(fixedModeKey: .tap(.rightShift)).save(to: url)

@@ -276,10 +276,18 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
   `araso-cli --type`.
 - The pause key (`Settings.pauseKey`: a right modifier tap, by default ⌘, read from flagsChanged, or a
   shortcut caught in keyDown, both in `InputController`) pauses the session until it is pressed again,
-  `activate`, a mode switch, or a settings change (a fresh session). The menu icon can't change, so `PauseHUD`
-  shows a white A under the caret for a moment, struck through on gray when paused (a shortcut caught in
-  keyDown, F18, pauses on the next turn of the run loop, as a fixed mode's ⌘ does: cmux typed abcd + F18 as ~) (drawn at
-  runtime: the joined mark doesn't read at this size), for the menu's toggle too. It copies the system's input source
+  `activate`, a mode switch, or a settings change (a fresh session). Paused, nothing is decided and
+  one language is typed (`InputSession.pausedLanguage`): the other one than the word right before,
+  the word being typed or the one in the flip window (`lastCommit`, so none past a Return: lazygit
+  started gets English), English with none; Korean composes through a `FixedSession` of its own
+  (`pausedTyping`), English passes the keys. A switch key (`.cycle`) switches it, no word changed
+  (`switchPausedLanguage`; a tap, or ⇧Esc on the next turn of the run loop). Windows and Linux still
+  pass every key while paused (`ServiceRuntime.takes`). The menu icon can't change, so `PauseHUD`
+  shows a white A under the caret for a moment (drawn at runtime: the joined mark doesn't read at this size), struck through on gray when paused in a fixed mode;
+  paused in the automatic mode, it and the menu bar item show A/한 struck through, that language solid
+  and the other faint (`make-icon.swift --split --slash --dim`), under the caret on the language's color (orange, green),
+  for the menu's toggle too. A shortcut caught in keyDown, F18, pauses on the next turn of the run
+  loop, as a fixed mode's ⌘ does: cmux typed abcd + F18 as ~. `PauseHUD` copies the system's input source
   indicator, measured on screen: size, gap, and the accent color's components taken as Display P3.
 - **Fixed modes** (`Mode`: `auto`, `korean`, `english`, one value for the whole input method in
   `Runtime.mode`; all of it in `docs/fixed-mode.md`, Korean): no deciding. Opt-in
@@ -301,7 +309,7 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
   other script, then the mixed reading; `DictionaryEngine.learn` on the next key, not for a word of
   two keys or fewer, `learnedKeys`: gh as 호 only bent the automatic mode's short words), the mode
   shown after the list in a capsule of its own, as `PauseHUD` shows it (`StripHUD.modeTag`; Korean
-  orange, the user's Hammerspoon IMEHint color, `CaretPanel.koreanFill`; the thumb too on a Korean reading, halfway to it on a mixed one,
+  orange, the user's Hammerspoon IMEHint color, `CaretPanel.koreanFill`; English green, `englishFill`, since the indicator's blue is Araso's own; the thumb too on a Korean or English reading, between orange and blue on a mixed one,
   `CaretPanel.fill(for: Language)`, in the automatic mode's list as well); a ⌘ with it open switches, the list handed to the
   next mode's coordinator open (`handOverList`, `takeOverList`), and the list stays where it opened
   (`InputController.fixedStripPlace`: asked right after a write, Orca answered its window's corner).
@@ -331,8 +339,13 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
     commits it and turns the word on the next run loop turn (`commitBeforeToggle`).
   - Right ⌘ acting as it goes down (so a fast next letter isn't ⌘F) doesn't work: an app takes a
     ⌘ key equivalent before the input method sees it, and Orca sends some modifier events twice.
-    The user maps right ⌘ to F18 in Karabiner and sets the pause key to F18 (2026-10-29). The mode shows under the caret (`PauseHUD.show(mode:)`) and in Araso's own
-  `NSStatusItem` (`ModeStatusItem`; the process is raised from background-only to accessory for it).
+    The user maps right ⌘ to F18 in Karabiner and sets the pause key to F18 (2026-10-29). The mode shows under the caret (`PauseHUD.show(mode:)`; also on resuming from a pause, and on entering a text field, `showModeOnEntering`, a moment later since the app places its caret late) and in Araso's own
+  `NSStatusItem` (`ModeStatusItem`; the process is raised from background-only to accessory for it),
+  in the language's color (`Settings.menuBarLanguageColors`: a fixed mode's letter, and only the
+  language typed and the slash while paused in the automatic mode; not a template then, `layered`
+  fills the templates' shapes each time it is drawn, so `Ink` follows the menu bar between light and
+  dark, pastel on a dark one and deep on a light one; not the capsule's colors, which hardly
+  showed on a mid-blue menu bar).
   The fixed mode key (`Settings.fixedModeKey`, ⌘⇧Space by default; as a tap it wins over a switch
   key on the same key, as the pause key does) toggles automatic ↔ the fixed mode used last.
   ⌘Space reaches the input method's keyDown only while nothing global holds it (Spotlight's

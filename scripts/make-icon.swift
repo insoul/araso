@@ -5,7 +5,11 @@
 // --glyph <text> draws that text alone instead (한 and A: the fixed modes' indicators).
 // --split draws A left of a slash and 한 right of it, each cut along it, the slash a clear gap:
 // the automatic mode. --slash strikes it through: the menu bar item's automatic mode while paused.
-// usage: swift scripts/make-icon.swift [--slash] [--glyph <text> | --split] <out.tiff>
+// --dim <A|한> draws that one faint: with --slash, the language a paused
+// text field doesn't type (the menu bar item, `InputSession.pausedLanguage`). --layer draws part
+// of that, for the item to color the language typed: active is its letter and the slash, rest
+// the faint letter.
+// usage: swift scripts/make-icon.swift [--slash] [--glyph <text> | --split [--dim <A|한> [--layer active|rest]]] <out.tiff>
 import AppKit
 import CoreText
 
@@ -13,6 +17,10 @@ let out = URL(fileURLWithPath: CommandLine.arguments.last!)
 let slashed = CommandLine.arguments.contains("--slash")
 let glyph = CommandLine.arguments.firstIndex(of: "--glyph").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
 let split = CommandLine.arguments.contains("--split")
+let dimmed = CommandLine.arguments.firstIndex(of: "--dim").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
+/// How much of --dim's letter shows: a template image is tinted through its alpha.
+let dimAlpha: CGFloat = 0.3
+let layer = CommandLine.arguments.firstIndex(of: "--layer").flatMap { CommandLine.arguments.dropFirst($0 + 1).first }
 let W: CGFloat = 20, H: CGFloat = 16
 
 func roundedFont(_ size: CGFloat, _ weight: NSFont.Weight) -> CTFont {
@@ -79,8 +87,10 @@ func representation(_ mark: Mark, scale: CGFloat) -> NSBitmapImageRep {
         let left = [CGPoint(x: 0, y: 0), CGPoint(x: bottomX, y: 0), CGPoint(x: topX, y: H), CGPoint(x: 0, y: H)]
         let right = [CGPoint(x: bottomX, y: 0), CGPoint(x: W, y: 0), CGPoint(x: W, y: H), CGPoint(x: topX, y: H)]
         for (text, side, cx) in [("A", left, mid - shift), ("한", right, mid + shift)] {
+            if layer == (text == dimmed ? "active" : "rest") { continue }
             c.saveGState()
             c.addLines(between: side); c.closePath(); c.clip()
+            c.setFillColor(NSColor.black.withAlphaComponent(text == dimmed ? dimAlpha : 1).cgColor)
             c.addPath(glyphPath(text, size: 15, cx: cx, cy: H / 2)); c.fillPath()
             c.restoreGState()
         }
@@ -109,9 +119,11 @@ func representation(_ mark: Mark, scale: CGFloat) -> NSBitmapImageRep {
         c.setLineWidth(3.2)
         c.move(to: from); c.addLine(to: to); c.strokePath()
         c.setBlendMode(.normal)
-        c.setStrokeColor(NSColor.black.cgColor)
-        c.setLineWidth(1.4)
-        c.move(to: from); c.addLine(to: to); c.strokePath()
+        if layer != "rest" {
+            c.setStrokeColor(NSColor.black.cgColor)
+            c.setLineWidth(1.4)
+            c.move(to: from); c.addLine(to: to); c.strokePath()
+        }
     }
 
     NSGraphicsContext.restoreGraphicsState()

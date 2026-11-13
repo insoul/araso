@@ -54,9 +54,14 @@ import ArasoCore
 
     /// The icon that stands for `mode`: A/한 for the automatic mode (struck through while the
     /// text field is paused), 한 and A for the fixed ones.
-    /// Paused, any mode shows the automatic mode's icon struck through: Araso does nothing there.
-    static func icon(for mode: Mode, paused: Bool = false) -> NSImage? {
-        if paused { return icon("ArasoAutoPaused") }
+    /// Paused, any mode shows the automatic mode's icon struck through: nothing is decided there.
+    /// In the automatic mode the language it types (`InputSession.pausedLanguage`) stays solid and
+    /// the other is faint.
+    static func icon(for mode: Mode, paused: Bool = false, language: FixedLanguage? = nil) -> NSImage? {
+        if paused {
+            guard mode == .auto, let language else { return icon("ArasoAutoPaused") }
+            return icon(language == .korean ? "ArasoAutoPausedKorean" : "ArasoAutoPausedEnglish") ?? icon("ArasoAutoPaused")
+        }
         switch mode {
         case .auto: return icon("ArasoAuto")
         case .korean: return icon("ArasoKorean")
@@ -72,19 +77,24 @@ import ArasoCore
         }
     }
 
-    /// The mode just switched to, for a moment under the caret.
-    static func show(mode: Mode, caret: NSRect) {
+    /// The mode just switched to, for a moment under the caret. `seconds`: longer on entering a
+    /// text field, where the eye isn't on the caret yet.
+    static func show(mode: Mode, caret: NSRect, seconds: TimeInterval = 1.2) {
         guard let image = icon(for: mode) else { return }
-        show(image, label: label(for: mode), fill: CaretPanel.fill(for: mode), caret: caret)
+        show(image, label: label(for: mode), fill: CaretPanel.fill(for: mode), caret: caret, seconds: seconds)
     }
 
     /// `caret` is the caret's line in screen coordinates, or `.zero` when the app doesn't say.
-    static func show(paused: Bool, caret: NSRect) {
-        show(paused ? icons.paused : icons.on, label: paused ? L("Araso paused") : L("Araso resumed"),
-             fill: paused ? Paper.reset : nil, caret: caret)
+    /// Paused in the automatic mode, the menu bar item's icon: A/한 struck through, the language
+    /// typed (`InputSession.pausedLanguage`) solid, on that fixed mode's color.
+    static func show(paused: Bool, language: FixedLanguage = .english, mode: Mode, caret: NSRect) {
+        let korean = paused && language == .korean
+        let image = paused ? (mode == .auto ? icon(for: mode, paused: true, language: language) : nil) ?? icons.paused : icons.on
+        show(image, label: paused ? (korean ? L("Araso paused: Korean") : L("Araso paused")) : L("Araso resumed"),
+             fill: paused ? (mode == .auto ? CaretPanel.fill(for: Mode(language)) : Paper.reset) : nil, caret: caret)
     }
 
-    private static func show(_ image: NSImage, label: String, fill: NSColor? = nil, caret: NSRect) {
+    private static func show(_ image: NSImage, label: String, fill: NSColor? = nil, caret: NSRect, seconds: TimeInterval = 1.2) {
         let (panel, imageView) = make()
         imageView.image = image
         imageView.setAccessibilityLabel(label)
@@ -100,7 +110,7 @@ import ArasoCore
 
         shown += 1
         let current = shown
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             guard current == shown else { return }
             NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; panel.animator().alphaValue = 0 }) {
                 MainActor.assumeIsolated { if current == shown { panel.orderOut(nil) } }

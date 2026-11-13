@@ -866,6 +866,11 @@ private struct FixedModesPane: View {
                 SeamToggleRow(title: L("Show the mode in the menu bar"),
                               detail: L("Araso's own menu bar item: A/한 for deciding, 한 or A for a fixed mode. The input source's icon can't change."),
                               isOn: binding(\.menuBarIndicator))
+                SeamToggleRow(title: L("Color the menu bar item by language"),
+                              detail: L("Its letter turns orange for Korean and green for English in a fixed mode. Paused in the automatic mode, only the language being typed and the slash do. Otherwise it stays the menu bar's color."),
+                              isOn: binding(\.menuBarLanguageColors))
+                    .disabled(!model.settings.menuBarIndicator)
+                    .opacity(model.settings.menuBarIndicator ? 1 : 0.5)
                 SeamRow(title: L("Mode in each app"),
                         detail: L("An app can switch to the automatic or the fixed mode when it comes to the front.")) {
                     Button(L("Set in Apps…")) { model.tab = .apps }

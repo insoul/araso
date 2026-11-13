@@ -108,6 +108,7 @@
 
 /* Pause, under the caret */
 "Araso paused" = "Araso 일시정지";
+"Araso paused: Korean" = "Araso 일시정지: 한글";
 "Araso resumed" = "Araso 다시 켜짐";
 
 /* 정보: 제거 */
@@ -297,6 +298,8 @@
 /* The mode Araso is in: the HUD under the caret and the menu bar item. */
 "Araso: automatic" = "Araso: 자동";
 "Araso: paused" = "Araso: 일시정지";
+"Araso: paused, typing Korean" = "Araso: 일시정지, 한글 입력";
+"Araso: paused, typing English" = "Araso: 일시정지, 영문 입력";
 "Araso: Korean" = "Araso: 한글 고정";
 "Araso: English" = "Araso: 영문 고정";
 "Switch Korean/English" = "한글/영문 바꾸기";
@@ -308,6 +311,8 @@
 "Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). ⌘⇧Space unless changed; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too." = "단어마다 판단하는 자동 모드와 마지막에 쓴 고정 모드(한글 또는 영문, 판단 없음)를 오갑니다. 기본은 ⌘⇧Space입니다. ⌘Space로 바꾸려면 먼저 키보드 단축키에서 Spotlight의 ⌘Space를 끄세요. 입력 메뉴와 메뉴 막대 아이템으로도 바꿀 수 있습니다.";
 "Show the mode in the menu bar" = "메뉴 막대에 모드 표시";
 "Araso's own menu bar item: A/한 for deciding, 한 or A for a fixed mode. The input source's icon can't change." = "Araso가 띄우는 메뉴 막대 아이템입니다. 자동 모드는 A/한, 고정 모드는 한 또는 A. 입력 소스 아이콘은 바꿀 수 없습니다.";
+"Color the menu bar item by language" = "메뉴 막대 아이템에 한/영 색 입히기";
+"Its letter turns orange for Korean and green for English in a fixed mode. Paused in the automatic mode, only the language being typed and the slash do. Otherwise it stays the menu bar's color." = "고정 모드에서는 글자가 한글은 주황, 영문은 초록이 됩니다. 자동 모드에서 일시정지하면 지금 치는 언어의 글자와 빗금만 색이 바뀝니다. 그 밖에는 메뉴 막대 색 그대로입니다.";
 "%@ — the pause key" = "%@ — 일시정지 키";
 "%@ — the fixed mode key" = "%@ — 고정 모드 키";
 "%@ — the Korean/English key" = "%@ — 한/영 전환 키";

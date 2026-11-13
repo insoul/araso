@@ -316,7 +316,7 @@ right ⌥ tapped alone, ⌥Space, right ⇧ tapped alone, Esc and ⇧Esc, as man
 they are **right ⌥ tapped alone** and **⇧Esc**. A key not chosen goes to the app.
 
 Pressing one shows the word's readings in a vertical strip under it (`dkssud`, then `안녕`, a row each); ↓ and ↑ move to the next and the one before. The reading on
-screen sits in a blue capsule like the one macOS shows under the caret when you switch input sources,
+screen sits in a capsule like the one macOS shows under the caret when you switch input sources (orange for Korean, green for English),
 and the others sit beside it as they would go in, so you see what more presses bring; any other key puts
 the strip away at once. The readings are numbered: a digit or a click picks one, as in the candidate
 window, confirming the word being typed that way (as Return does, no space after it; a switch key still
@@ -467,13 +467,24 @@ it does with the system's input. English shortcuts are decided as usual.
 ### Pause
 
 Where every key is a command, like lazygit or htop in a terminal, tap **right ⌘** on its own. The
-word in progress goes in, and in that text field keys go through as typed. Tap again, move to
+word in progress goes in, and in that text field nothing is decided. Tap again, move to
 another app or text field, switch to or from a [fixed mode](#fixed-modes), or change a setting,
 to resume.
 
+Paused, you type in one language.
+- **Starting language:** the other one than the word right before (the word in progress or the one
+  just committed), since you pause when a word didn't come out as you wanted: English (keys go
+  through as typed) after a Korean word, Korean after an English one. With no word right before,
+  as after a Return or an arrow, English: so it is English once lazygit is running.
+- **Switching:** a language switch key (right ⌥ and the others) switches between Korean and
+  English while paused. It changes no word; a syllable being composed goes in as it is.
+- **Korean:** composed one syllable at a time without deciding, as in the Korean [fixed mode](#fixed-modes).
+
 Each tap shows an A under the caret for a moment, like the input source indicator,
-struck through on gray when paused. The menu bar icon doesn't change, so to check later, look for the tick
-in the input menu.
+struck through on gray when paused in a fixed mode. Paused in the automatic mode it is `A/한` struck through, the language being
+typed solid and the other faint, on orange for Korean and green for English (with the fixed modes on, resuming shows the mode, `A/한`, `한` or `A`); the [fixed modes](#fixed-modes)' menu bar
+item shows the same icon, only the letter of the language typed and the slash in its color. The input source's icon doesn't change, so without that item, look for
+the tick in the input menu to check later.
 
 Change the pause key under **Keys** in the settings window: right ⌘, ⌥, ⇧ or ⌃ tapped on its own, a
 recorded shortcut (one with ⌘, ⌃ or ⌥, like ⌃⌥P, or a function key alone), or none. A key that
@@ -505,9 +516,9 @@ app, and the menu bar item and the input menu's modes are gone.
   syllable (`rhksf` → ⌥ `관ㄹ` → ⌘ → `ㅣ` → `관리`). The reading left is recorded by
   the same rules ([learning](#undo-after-commit-and-learning)), except for a word of two keys or
   fewer (`gh` → `호`, `ci` → `챠`), which would only bend the automatic mode's short words. After the list
-  the mode in force shows in a capsule of its own (`한` orange, `A` blue, as under the caret when it
-  switches), and the selected reading takes the same colors: orange for Korean, between the two for
-  English and Korean mixed; a ⌘ with the list open switches the mode and leaves the
+  the mode in force shows in a capsule of its own (`한` orange, `A` green, as under the caret when it
+  switches), and the selected reading takes the same colors: orange for Korean, green for English,
+  between orange and blue for English and Korean mixed; a ⌘ with the list open switches the mode and leaves the
   list open. With right ⌥ as the pause key, ⌥ switches modes and shows no readings.
 - In an app that doesn't give the text back, such as a terminal, Araso remembers what it typed
   since the last boundary (Space, punctuation, Return, an arrow, a shortcut…), sends that many DELs
@@ -524,9 +535,10 @@ app, and the menu bar item and the input menu's modes are gone.
   last. Within one app the mode stays as you left it. `mode` in `apps.json` (`"auto"`, `"fixed"`);
   shown and applied only with the fixed modes on.
 
-Each switch shows `한`, `A` or `A/한` (automatic) under the caret for a moment. The input source's icon
+Each switch, and moving to another text field, shows `한`, `A` or `A/한` (automatic) under the caret for a moment. The input source's icon
 can't change, so Araso puts a menu bar item of its own up with the mode ("Show the mode in the menu
-bar" under **Keys** turns it off; clicking it picks a mode).
+bar" under **Fixed Modes** turns it off; clicking it picks a mode). Its letter is orange for Korean and green
+for English; "Color the menu bar item by language" there turns that off.
 
 ### vim
 
@@ -607,6 +619,7 @@ restart the input method: `pkill -x Araso`.
 | `fixedModeKey` | ⌘⇧Space | The key between the automatic mode and the fixed mode used last (see [Fixed modes](#fixed-modes)), in `pauseKey`'s format. |
 | `languageKey` | (none) | The key that switches Korean/English in a fixed mode; without it `pauseKey` does. In `pauseKey`'s format. |
 | `menuBarIndicator` | on | Araso's own menu bar item showing the mode (with `fixedModes` on). |
+| `menuBarLanguageColors` | on | That item's letters in the language's color: orange for Korean and green for English in a fixed mode; paused in the automatic mode, only the language being typed and the slash. Both are pastel on a dark menu bar and deep on a light one. |
 | `fullWidthDigits` | off | Numbers after Japanese come out full-width (`１２３`, `０３－１２３４` in addresses and phone numbers), underlined, with Space offering `123` (half-width) or conversions like `三月`. |
 | `fullWidthSpace` | off | Space after Japanese types a full-width space (`　`). ⇧Space types the other width (full-width while this is off). |
 | `latinLayout` | `"qwerty"` | The layout English and romaji are typed on; also `"colemak"` or `"colemakDH"`. Korean stays on its usual keys (QWERTY's) whatever the layout. Words learned on one layout are learned again on another: their keys differ. |
