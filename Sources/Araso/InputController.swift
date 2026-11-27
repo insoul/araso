@@ -1104,12 +1104,21 @@ private final class IMKClient: TextClient {
 
     func setMarkedText(_ text: String) {
         let length = (text as NSString).length
-        input.setMarkedText(text, selectionRange: NSRange(location: length, length: 0), replacementRange: Self.noRange)
+        input.setMarkedText(Self.marked(text), selectionRange: NSRange(location: length, length: 0), replacementRange: Self.noRange)
+    }
+
+    /// Marked text goes to IMK as an NSAttributedString, never a String: given a String, Chromium apps
+    /// (the Claude app, Slack, Chrome) got the whole of it selected instead of the caret at its end
+    /// that `selectionRange` names, and the Claude app's editor brought that selection back after the
+    /// word went in with Space: the caret before the space, the word still underlined (real keys,
+    /// 2026-11-17). The app still draws its own underline under it (Notes, 2026-11-18).
+    private static func marked(_ text: String) -> NSAttributedString {
+        NSAttributedString(string: text)
     }
 
     func setMarkedText(_ text: String, replacing range: NSRange) {
         let length = (text as NSString).length
-        input.setMarkedText(text, selectionRange: NSRange(location: length, length: 0), replacementRange: range)
+        input.setMarkedText(Self.marked(text), selectionRange: NSRange(location: length, length: 0), replacementRange: range)
     }
 
     /// The selected clause gets the system's selected-converted style (a thick underline) and the

@@ -450,6 +450,10 @@ runtime.
 ## Conventions and pitfalls
 
 - **Logging:** never log typed text. The input logger records the key kind and app only.
+- **Marked text goes to IMK as an NSAttributedString** (`IMKClient.marked`), never a String: given a
+  String, Chromium apps (the Claude app, Slack, Chrome) got it selected whole instead of the caret
+  at its end that `selectionRange` names, and the Claude app's editor brought that selection back
+  after Space committed the word, leaving the caret before the space (real keys, 2026-11-17).
 - **Layouts** (`LatinLayout`, docs/keyboard-layouts.md): keys are the English layout's letters
   (`settings.json`'s `latinLayout`: qwerty, colemak, colemakDH); English and romaji read them as
   they are, and `DubeolsikLayout` turns each into its QWERTY seat before 2-set looks it up, so
