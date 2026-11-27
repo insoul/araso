@@ -115,6 +115,7 @@ MainActor.assumeIsolated {
     _ = Runtime.shared.engine.decide("warmup", context: DecisionContext())
     _ = Runtime.shared.converter?.candidates(for: "あ")
     Updater.shared.startDailyChecks()
+    SecureInputWatch.start { Runtime.shared.showIndicator() }
 }
 
 withExtendedLifetime(server) {

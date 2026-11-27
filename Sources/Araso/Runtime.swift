@@ -123,7 +123,8 @@ final class Runtime {
         let paused = active?.pausedLanguage
         // Only with the fixed modes on: without them there is no mode to show or choose.
         ModeStatusItem.update(mode, paused: paused, colored: settings.menuBarLanguageColors,
-                              shown: settings.menuBarIndicator && settings.fixedModes) { [weak self] chosen in
+                              shown: settings.menuBarIndicator && settings.fixedModes,
+                              secure: SecureInputWatch.holder) { [weak self] chosen in
             // Through the text field in front, so what it was composing goes in first.
             if let active = self?.active {
                 active.switchMode(to: chosen, client: active.client() as IMKTextInput?)

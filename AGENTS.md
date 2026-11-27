@@ -264,6 +264,18 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
   focus unchanged: its first key commits what was being typed (`passingPassword`), else the
   app's insert replaced the underlined word, and starts a new context; a switch tap does nothing
   meanwhile. The start and end are logged at info.
+- Secure Event Input that another process than the app in front keeps on (`SecureInputBlock`; the app in
+  front holding it is its own password field, where Araso still gets keys) hands Araso no keys at all and
+  blocks hotkeys (Hammerspoon): `loginwindow` kept it after an unlock (real keys, 2026-11-24). An input
+  method can't turn it off, and one that tries is shut out on macOS 27.2 (vChewing #628), so
+  `SecureInputWatch` (polled every 2 s) only names the holder: under the caret as a text field comes up
+  (`showModeOnEntering`, `StripHUD.note`; again for a new holder, else every 5 minutes, `SecureInputNotice`),
+  as a lock in place of the menu bar item's mode with the way out in its menu (`ModeStatusItem`), and at
+  the top of the input menu. `loginwindow` may stand for another app's password prompt (vChewing #534).
+  After some of 1Password's `type=password` fields (Chromium restricts the document to
+  `TISCreateASCIICapableInputSourceList()`, which lists Araso, and with secure input on ABC comes in), its
+  window may hand Araso no keys though it activates it, even once secure input is off, while 2-set picked
+  again works; closing the window or restarting Araso brings them back (real keys, 2026-11-24).
 - Caps Lock doesn't change what a word reads as: `InputController` hands letters over in the case
   Shift alone gives (macOS types capitals with Caps Lock, Shift or not), `handle(_:client:capsLock:)`
   notes it per word (`capsWord`; a toggle inside a word commits what came before), and every client

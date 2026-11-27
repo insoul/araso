@@ -155,21 +155,24 @@ final class InputController: IMKInputController {
         }
     }
 
-    /// This text field became active: the mode for a moment under its caret, with the fixed modes
-    /// on (off, there is only the automatic mode to tell). Never paused here: `activate` resumes.
-    /// A moment later, since the app doesn't place its caret in time (and for the last of several
-    /// activations in a row), and only if the caret is known and nothing is typed or masked yet.
+    /// This text field became active: for a moment under its caret, Secure Event Input another app
+    /// keeps on (`SecureInputWatch`: Araso gets no keys, so this is where it can say so), else the
+    /// mode, with the fixed modes on (off, there is only the automatic mode to tell). Never paused
+    /// here: `activate` resumes. A moment later, since the app doesn't place its caret in time (and
+    /// for the last of several activations in a row), and only if the caret is known; the mode only
+    /// while nothing is typed or masked yet.
     @MainActor private func showModeOnEntering(enabled: Bool) {
         enteredIndicator?.cancel()
-        guard enabled, Runtime.shared.settings.fixedModes else { return }
+        guard enabled else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, Runtime.shared.active === self, !self.session.paused,
-                      let input: IMKTextInput = self.client(), !self.maskedField(input), !PasswordPrompt.isWaiting() else { return }
+                guard let self, Runtime.shared.active === self, let input: IMKTextInput = self.client() else { return }
+                let caret = self.caretRect(input)
+                guard Self.plausible(caret), !SecureInputWatch.note(caret: caret) else { return }
+                guard Runtime.shared.settings.fixedModes, !self.session.paused, !self.maskedField(input),
+                      !PasswordPrompt.isWaiting() else { return }
                 let marked = input.markedRange()
                 guard marked.location == NSNotFound || marked.length == 0 else { return }
-                let caret = self.caretRect(input)
-                guard Self.plausible(caret) else { return }
                 PauseHUD.show(mode: Runtime.shared.mode, caret: caret, seconds: 2.5)
             }
         }
@@ -915,6 +918,11 @@ final class InputController: IMKInputController {
                 item.isEnabled = enabled && action != nil
                 item.representedObject = value
                 menu.addItem(item)
+            }
+            // Secure Event Input keeping keys from Araso first: nothing below works while it lasts.
+            if let secure = SecureInputWatch.refresh() {
+                for line in SecureInputWatch.menuLines(secure) { add(line, nil, enabled: false) }
+                menu.addItem(.separator())
             }
             // A temporary state of this text field first, then what is switched most, then the app's
             // saved settings: word conversion and, under it, what only matters while it is on. The

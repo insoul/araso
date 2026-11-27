@@ -15,7 +15,10 @@ private let log = Logger(subsystem: "com.nyttastudio.inputmethod.Araso", categor
     /// Shows the item with `mode`'s icon, struck through when the text field in front is paused
     /// (`paused`: the language it types there), or takes it down when `shown` is false.
     /// `colored`: `Settings.menuBarLanguageColors`.
-    static func update(_ mode: Mode, paused: FixedLanguage?, colored: Bool, shown: Bool, onSelect: @escaping (Mode) -> Void) {
+    /// `secure`: a lock in place of the mode, while Secure Event Input keeps keys from Araso, and
+    /// what lets it go under the modes in the menu.
+    static func update(_ mode: Mode, paused: FixedLanguage?, colored: Bool, shown: Bool,
+                       secure: SecureInputWatch.Holder?, onSelect: @escaping (Mode) -> Void) {
         self.onSelect = onSelect
         guard shown else {
             if let item { NSStatusBar.system.removeStatusItem(item) }
@@ -24,12 +27,41 @@ private let log = Logger(subsystem: "com.nyttastudio.inputmethod.Araso", categor
             return
         }
         let item = self.item ?? make()
-        item.button?.image = image(for: mode, paused: paused, colored: colored)
         let pausedLabel = mode != .auto ? L("Araso: paused")
             : paused == .korean ? L("Araso: paused, typing Korean") : L("Araso: paused, typing English")
-        item.button?.setAccessibilityLabel(paused != nil ? pausedLabel : PauseHUD.label(for: mode))
+        if let secure {
+            item.button?.image = lock
+            item.button?.setAccessibilityLabel(SecureInputWatch.menuLines(secure)[0])
+        } else {
+            item.button?.image = image(for: mode, paused: paused, colored: colored)
+            item.button?.setAccessibilityLabel(paused != nil ? pausedLabel : PauseHUD.label(for: mode))
+        }
         for (index, candidate) in Mode.allCases.enumerated() {
             item.menu?.item(at: index)?.state = candidate == mode ? .on : .off
+        }
+        if let menu = item.menu { show(secure, in: menu) }
+    }
+
+    private static let secureTag = 900
+
+    private static let lock: NSImage? = {
+        let image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        image?.isTemplate = true
+        return image
+    }()
+
+    private static func show(_ secure: SecureInputWatch.Holder?, in menu: NSMenu) {
+        for item in menu.items where item.tag == secureTag { menu.removeItem(item) }
+        guard let secure else { return }
+        let separator = NSMenuItem.separator()
+        separator.tag = secureTag
+        menu.addItem(separator)
+        for line in SecureInputWatch.menuLines(secure) {
+            let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            item.tag = secureTag
+            item.isEnabled = false
+            menu.addItem(item)
         }
     }
 

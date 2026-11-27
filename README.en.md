@@ -826,6 +826,13 @@ held-out score. Many remaining misses are genuinely ambiguous keys: `so`/내, `g
 - While a terminal asks for a password (`sudo`, `ssh`'s `Password:`), keys go in as typed. Which tab
   asks isn't known, so while another tab asks, that holds in every app. `sudo` on a server reached
   over ssh isn't seen.
+- While another app keeps secure input on, macOS hands Araso no keys, so only English goes in (hotkeys
+  such as Hammerspoon's are blocked too). Meanwhile Araso names the app under the caret as a text field
+  comes up, its menu bar item turns into a lock, and the input menu says how to let it go: close the
+  password field or window, or quit the app. When `loginwindow` keeps it after an unlock, logging out
+  may be the only way.
+- After some of 1Password's password fields, its window may hand Araso no keys even once secure input
+  is off. Closing the window and opening it again brings them back.
 - Undo after commit needs apps that report their caret and text. In a terminal, set
   `"holdSpace": true` to keep the word underlined after Space or punctuation instead.
 - Where Esc is a switch key, Esc right after a word (e.g. to close a popup) changes that word first.
