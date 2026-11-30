@@ -358,8 +358,11 @@ tests use `FakeTextField`). It owns the preview and hysteresis, commits, Esc rea
   fills the templates' shapes each time it is drawn, so `Ink` follows the menu bar between light and
   dark, pastel on a dark one and deep on a light one; not the capsule's colors, which hardly
   showed on a mid-blue menu bar).
-  The fixed mode key (`Settings.fixedModeKey`, ⌘⇧Space by default; as a tap it wins over a switch
-  key on the same key, as the pause key does) toggles automatic ↔ the fixed mode used last.
+  The fixed mode key (`Settings.fixedModeKey`, a right ⇧ tap by default, `PauseKey.standardFixedMode`;
+  as a tap it wins over a switch key on the same key, as the pause key does) toggles automatic ↔ the
+  fixed mode used last. A tap by default since it reaches the input method in every app: Terminal
+  (Terminal.app) kept ⌘⇧Space, F18 and, with Option as Meta, ⌥⇧Space from it, the escape sequence of
+  F18 going to the shell as `~` (real keys, 2026-11-27).
   ⌘Space reaches the input method's keyDown only while nothing global holds it (Spotlight's
   symbolic hotkey 64 off, no launcher on it), hence not the default. Chromium apps hand the page a
   key the input method took without composing (⌘⇧Space typed a space in Orca), so a shortcut taken

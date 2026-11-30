@@ -524,9 +524,11 @@ app, and the menu bar item and the input menu's modes are gone.
   since the last boundary (Space, punctuation, Return, an arrow, a shortcut…), sends that many DELs
   and types the new reading (a shell's line editor, such as zsh's, takes DEL as a backspace), after
   a ⌘ switched the mode too. Not after the caret moved or a click.
-- **⌘⇧Space** (the fixed mode key): between the automatic mode and the fixed mode used last.
-  Under **Fixed Modes** in the settings window a modifier tapped alone (right ⇧ and so on), another
-  shortcut, or off work too. For ⌘Space, first turn Spotlight's off in System Settings → Keyboard →
+- **Right ⇧ tap** (the fixed mode key): between the automatic mode and the fixed mode used last.
+  Press and let go of right ⇧ alone; it switches as it comes up, in every app. Under **Fixed Modes**
+  in the settings window another modifier tapped alone, a shortcut (⌘⇧Space and so on), or off work
+  too. A shortcut switches as the key goes down, but Terminal (Terminal.app) keeps ⌘ and ⌥ shortcuts
+  and function keys from input methods. For ⌘Space, first turn Spotlight's off in System Settings → Keyboard →
   Keyboard Shortcuts → Spotlight: it never arrives while Spotlight or Raycast uses it. Not Caps
   Lock, which macOS handles before an input method sees it. **Araso: automatic** in the input menu
   or the menu bar item also goes back.
@@ -616,7 +618,7 @@ restart the input method: `pkill -x Araso`.
 | `fixSlips` | off | A word one slipped key away from a Korean word, which can't be Korean as typed, goes in as that word at its end ([typo guesses](#typo-guesses)). Delete right after undoes it. |
 | `pauseKey` | `"rightCommand"` | The pause key (see [Pause](#pause)): `"rightCommand"`, `"rightOption"`, `"rightShift"` or `"rightControl"` tapped alone, `"off"`, or a shortcut such as `{ "keyCode": 35, "modifiers": ["control", "option"], "key": "P" }`. The older `"rightCommandPause": false` reads as `"off"`. |
 | `fixedModes` | off | Use the [fixed modes](#fixed-modes). Off, the two keys below, the menu bar item and each app's mode do nothing. |
-| `fixedModeKey` | ⌘⇧Space | The key between the automatic mode and the fixed mode used last (see [Fixed modes](#fixed-modes)), in `pauseKey`'s format. |
+| `fixedModeKey` | right ⇧ tap | The key between the automatic mode and the fixed mode used last (see [Fixed modes](#fixed-modes)), in `pauseKey`'s format. |
 | `languageKey` | (none) | The key that switches Korean/English in a fixed mode; without it `pauseKey` does. In `pauseKey`'s format. |
 | `menuBarIndicator` | on | Araso's own menu bar item showing the mode (with `fixedModes` on). |
 | `menuBarLanguageColors` | on | That item's letters in the language's color: orange for Korean and green for English in a fixed mode; paused in the automatic mode, only the language being typed and the slash. Both are pastel on a dark menu bar and deep on a light one. |

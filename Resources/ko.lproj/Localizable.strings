@@ -308,7 +308,7 @@
 "Keys go through as typed in that text field, for hjkl in terminal programs. Press it again to resume. In a fixed mode it switches Korean/English, unless the Korean/English key is set." = "그 입력창에서 키를 친 그대로 넘깁니다. 터미널 프로그램의 hjkl용입니다. 다시 누르면 재개합니다. 고정 모드에서는 한/영 전환 키를 따로 정하지 않았으면 이 키가 한글/영문을 바꿉니다.";
 "Fixed modes" = "고정 모드";
 "Fixed mode key" = "고정 모드 키";
-"Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). ⌘⇧Space unless changed; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too." = "단어마다 판단하는 자동 모드와 마지막에 쓴 고정 모드(한글 또는 영문, 판단 없음)를 오갑니다. 기본은 ⌘⇧Space입니다. ⌘Space로 바꾸려면 먼저 키보드 단축키에서 Spotlight의 ⌘Space를 끄세요. 입력 메뉴와 메뉴 막대 아이템으로도 바꿀 수 있습니다.";
+"Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). A right ⇧ tap unless changed: a tap works in every app, while Terminal keeps ⌘ and ⌥ shortcuts and function keys from input methods. A shortcut switches as the key goes down; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too." = "단어마다 판단하는 자동 모드와 마지막에 쓴 고정 모드(한글 또는 영문, 판단 없음)를 오갑니다. 기본은 오른쪽 ⇧ 탭입니다. 탭은 모든 앱에서 동작하지만, 터미널은 ⌘·⌥ 단축키와 기능 키를 입력기에 넘기지 않습니다. 단축키는 누르는 순간 바뀝니다. ⌘Space로 바꾸려면 먼저 키보드 단축키에서 Spotlight의 ⌘Space를 끄세요. 입력 메뉴와 메뉴 막대 아이템으로도 바꿀 수 있습니다.";
 "Show the mode in the menu bar" = "메뉴 막대에 모드 표시";
 "Araso's own menu bar item: A/한 for deciding, 한 or A for a fixed mode. The input source's icon can't change." = "Araso가 띄우는 메뉴 막대 아이템입니다. 자동 모드는 A/한, 고정 모드는 한 또는 A. 입력 소스 아이콘은 바꿀 수 없습니다.";
 "Color the menu bar item by language" = "메뉴 막대 아이템에 한/영 색 입히기";

@@ -14,8 +14,9 @@ public enum PauseKey: Equatable, Sendable {
     case shortcut(Shortcut)
 
     public static let standard = PauseKey.tap(.rightCommand)
-    /// The fixed mode key unless changed.
-    public static let commandShiftSpace = PauseKey.shortcut(Shortcut(keyCode: Shortcut.space, modifiers: [.shift, .command], key: "Space"))
+    /// The fixed mode key unless changed. A tap, since it reaches the input method in every app:
+    /// Terminal kept ⌘⇧Space, F18 and (Option as Meta) ⌥⇧Space from it (real keys, 2026-11-27).
+    public static let standardFixedMode = PauseKey.tap(.rightShift)
 
     /// A right-hand modifier pressed and released on its own.
     public enum Tap: String, CaseIterable, Sendable {

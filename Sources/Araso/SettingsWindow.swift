@@ -826,7 +826,7 @@ private struct FixedModesPane: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .center, spacing: 16) {
                         RowLabel(title: L("Fixed mode key"),
-                                 detail: L("Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). ⌘⇧Space unless changed; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too."))
+                                 detail: L("Switches between deciding each word and the fixed mode used last (Korean or English, no deciding). A right ⇧ tap unless changed: a tap works in every app, while Terminal keeps ⌘ and ⌥ shortcuts and function keys from input methods. A shortcut switches as the key goes down; for ⌘Space, turn off Spotlight's in Keyboard Shortcuts first. The input menu and the menu bar item switch too."))
                         Spacer(minLength: 8)
                         PauseKeyPicker(selection: model.settings.fixedModeKey, switchKeys: model.defaultPolicy.switchKeys,
                                        alsoTaken: [(model.settings.pauseKey, L("%@ — the pause key")),

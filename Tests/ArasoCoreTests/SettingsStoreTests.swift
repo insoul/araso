@@ -29,13 +29,13 @@ import Testing
         #expect(!Settings.load(from: url).returnConfirmsOnly)
     }
 
-    /// The fixed modes' settings: the fixed mode key (⌘⇧Space by default; Caps Lock, which
+    /// The fixed modes' settings: the fixed mode key (a right ⇧ tap by default; Caps Lock, which
     /// earlier builds wrote, falls back to it) and the menu bar indicator (on by default).
     @Test func fixedModeSettingsRoundTrip() throws {
         let url = dir.appendingPathComponent("settings.json")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try Data(#"{ "japanese": true }"#.utf8).write(to: url)
-        #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)   // ⌘⇧Space unless changed
+        #expect(Settings.load(from: url).fixedModeKey == .standardFixedMode)   // a right ⇧ tap unless changed
         #expect(Settings.load(from: url).menuBarIndicator)
         #expect(Settings.load(from: url).menuBarLanguageColors)
         let shortcut = PauseKey.Shortcut(keyCode: 0, modifiers: [.control, .option], key: "A")
@@ -44,7 +44,7 @@ import Testing
         #expect(!Settings.load(from: url).menuBarIndicator)
         #expect(!Settings.load(from: url).menuBarLanguageColors)
         try Data(#"{ "fixedModeKey": "capsLock" }"#.utf8).write(to: url)   // macOS keeps Caps Lock from input methods
-        #expect(Settings.load(from: url).fixedModeKey == .commandShiftSpace)
+        #expect(Settings.load(from: url).fixedModeKey == .standardFixedMode)
         try Settings(fixedModeKey: .tap(.rightShift)).save(to: url)
         #expect(Settings.load(from: url).fixedModeKey == .tap(.rightShift))
         try Settings(fixedModeKey: .off).save(to: url)

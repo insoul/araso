@@ -45,10 +45,10 @@ public struct Settings: Codable, Equatable, Sendable {
     /// The fixed modes (Korean or English, no deciding) are on: their keys, the input menu's modes,
     /// the menu bar item and each app's mode apply. Off, Araso decides every word, as before them.
     public var fixedModes: Bool = false
-    /// The key that switches between the automatic mode and the fixed mode last used: ⌘⇧Space
-    /// unless changed (⌘Space is Spotlight's), a tap or shortcut in the pause key's format, or off (the input menu's
-    /// items remain). Not Caps Lock: macOS handles it before an input method sees it.
-    public var fixedModeKey: PauseKey = .commandShiftSpace
+    /// The key that switches between the automatic mode and the fixed mode last used: a right ⇧
+    /// tap unless changed (`PauseKey.standardFixedMode`), a tap or shortcut in the pause key's format, or
+    /// off (the input menu's items remain). Not Caps Lock: macOS handles it before an input method sees it.
+    public var fixedModeKey: PauseKey = .standardFixedMode
     /// The key that switches Korean/English in a fixed mode (the word before the caret stays),
     /// in the pause key's format; absent, the pause key does it there. Set, the pause key pauses in
     /// a fixed mode too.
@@ -68,7 +68,7 @@ public struct Settings: Codable, Equatable, Sendable {
                 fullWidthDigits: Bool = false, fullWidthSpace: Bool = false, latinLayout: LatinLayout = .qwerty,
                 koreanLayout: KoreanLayout = .dubeolsik, japaneseLayout: LatinLayout? = nil,
                 displayLanguage: String? = nil, fixSlips: Bool = false,
-                fixedModes: Bool = false, fixedModeKey: PauseKey = .commandShiftSpace, languageKey: PauseKey? = nil,
+                fixedModes: Bool = false, fixedModeKey: PauseKey = .standardFixedMode, languageKey: PauseKey? = nil,
                 menuBarIndicator: Bool = true, menuBarLanguageColors: Bool = true) {
         self.displayLanguage = displayLanguage
         self.fixSlips = fixSlips
@@ -112,7 +112,7 @@ public struct Settings: Codable, Equatable, Sendable {
         japaneseLayout = value(.japaneseLayout, nil as LatinLayout?)
         displayLanguage = value(.displayLanguage, nil as String?)
         fixedModes = value(.fixedModes, false)
-        fixedModeKey = value(.fixedModeKey, .commandShiftSpace)
+        fixedModeKey = value(.fixedModeKey, .standardFixedMode)
         languageKey = value(.languageKey, nil as PauseKey?)
         menuBarIndicator = value(.menuBarIndicator, true)
         menuBarLanguageColors = value(.menuBarLanguageColors, true)
